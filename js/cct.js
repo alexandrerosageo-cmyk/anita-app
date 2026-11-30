@@ -61,6 +61,7 @@ export function pessoa(f, p, hoje) {
     funcao,
     caixa: e.caixa != null ? e.caixa : (f.fixos || []).some((x) => /caixa/i.test(x.desc || '')),
     insal: e.insal != null ? e.insal : funcao === 'lavador',
+    insalPct: e.insalPct != null ? e.insalPct : null, // null = o percentual da CCT
     anos: e.anos != null ? e.anos : anosDeCasa(f.admissao, hoje),
     salario: e.salario != null ? e.salario : Number(f.salario) || 0,
     vtDia: e.vtDia != null ? e.vtDia : Number(f.vtDia) || 0,
@@ -82,7 +83,7 @@ export function calcula(pe, p, medias) {
   const nova = {
     salario: salN,
     caixa: pe.caixa ? r2(salN * p.caixaPct / 100) : 0,
-    insal: pe.insal ? r2(p.minimo * p.insalPct / 100) : 0,
+    insal: pe.insal ? r2(p.minimo * (pe.insalPct != null ? pe.insalPct : p.insalPct) / 100) : 0,
     quinq: r2(salN * p.quinqPct / 100 * Math.floor((Number(pe.anos) || 0) / 5)),
     premio: p.premioCenario === 'antigo' ? premioHoje : premioNovoRegra,
     vt,
