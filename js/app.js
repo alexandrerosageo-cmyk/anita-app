@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.25.2';
+const VERSAO = '2.25.3';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -580,6 +580,11 @@ const detLista = (dia, k) => (dia.det && Array.isArray(dia.det[k]) ? dia.det[k] 
 const camposDoDia = (dia) => campos().filter((c) => c.ativo !== false || (dia.pg || {})[c.k] || detLista(dia, c.k).length);
 function campoCaixa(c, dia) {
   const v = (dia.pg || {})[c.k];
+  // débito: digita-se o total da maquininha/relatório e o app desconta o que entrou em dinheiro
+  if (c.k === 'deb' && !c.detalhar) {
+    const bruto = (dia.pgBruto || {}).deb, din = (dia.pg || {}).din || 0;
+    return `<label>${esc(c.nome)}<input inputmode="decimal" data-pg="deb" value="${fmtN(bruto ?? v)}">${bruto != null ? `<small class="calc-deb">${brl(bruto)} − dinheiro ${brl(din)} = <b>${brl(v || 0)}</b></small>` : '<small class="calc-deb">o dinheiro do dia é descontado</small>'}</label>`;
+  }
   if (!c.detalhar) return `<label>${esc(c.nome)}${c.ativo === false ? ' <small>(desativado)</small>' : ''}<input inputmode="decimal" data-pg="${c.k}" value="${fmtN(v)}"></label>`;
   const l = detLista(dia, c.k);
   return `<label>${esc(c.nome)}<button type="button" class="btn campo-btn ${S.detAberto === c.k ? 'on' : ''}" data-act="detToggle" data-k="${c.k}">${v ? brl(v) : 'Lançar'}<small>${l.length ? `${l.length} pagamento${l.length > 1 ? 's' : ''}` : 'toque para detalhar'}</small></button></label>`;
@@ -2392,8 +2397,12 @@ $app.addEventListener('change', async (ev) => {
   if (el.id === 'convArq' && el.files[0]) { const f = el.files[0]; try { await processarConvenio(await V.lerArquivo(f.name, await f.arrayBuffer()), f.name); } catch (e) { toast(e.message, true); } return; }
   if (el.dataset.conv) { const c = S.cfg.convSab = { ...(S.cfg.convSab || {}), ...cfgConv(), regraRevista: true }; const k = el.dataset.conv; c[k] = ['valorDia', 'vagas', 'valorExtra'].includes(k) ? num(el.value) : el.value; await salvarCfg(); status('Salvo ✓'); return; }
   if (el.dataset.pg && S.ctxDia) {
-    const d = diaAtual(); d.pg = d.pg || {}; const v = num(el.value);
-    if (v) d.pg[el.dataset.pg] = v; else delete d.pg[el.dataset.pg];
+    const d = diaAtual(); d.pg = d.pg || {}; const v = num(el.value), k = el.dataset.pg;
+    if (k === 'deb') { d.pgBruto = d.pgBruto || {}; if (v) d.pgBruto.deb = v; else delete d.pgBruto.deb; }
+    else if (v) d.pg[k] = v; else delete d.pg[k];
+    // débito líquido = total digitado − dinheiro do dia
+    if (d.pgBruto && d.pgBruto.deb != null) { const liq = C.r2(Math.max(0, d.pgBruto.deb - (d.pg.din || 0))); if (liq) d.pg.deb = liq; else delete d.pg.deb; }
+    else if (k === 'deb') delete d.pg.deb;
     salvarMes(S.ctxDia.mk); redesenhar(() => telaDia(S.ctxDia.iso)); return;
   }
   if (el.dataset.campo && S.ctxDia) {
