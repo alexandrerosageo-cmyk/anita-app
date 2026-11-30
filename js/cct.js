@@ -9,7 +9,8 @@ export const CCT_PADRAO = {
   caixaPct: 10,            // cl. 6ª
   insalPct: 20,            // cl. 9ª
   quinqPct: 3,             // cl. 7ª
-  va: 300,                 // cl. 10ª
+  va: 300,                 // cl. 10ª (valor do mês cheio)
+  vaDiasBase: 22,          // dias de referência: VA proporcional aos dias trabalhados
   vtDias: 22,
   mesesBase: 6,            // meses fechados usados nas médias de prêmio e receita
   premioCenario: 'novo',   // 'novo' = regulamento novo; 'antigo' = mantém a regra antiga de prêmio
@@ -38,7 +39,7 @@ export const CLAUSULAS = [
 
 export function prm(cfg) {
   const c = { ...((cfg && cfg.cct) || {}) };
-  for (const k of ['minimo', 'pisoLavador', 'pisoGeral', 'pisoSeco', 'caixaPct', 'insalPct', 'quinqPct', 'va', 'vtDias', 'mesesBase']) if (!Number(c[k])) delete c[k];
+  for (const k of ['minimo', 'pisoLavador', 'pisoGeral', 'pisoSeco', 'caixaPct', 'insalPct', 'quinqPct', 'va', 'vaDiasBase', 'vtDias', 'mesesBase']) if (!Number(c[k])) delete c[k];
   return { ...CCT_PADRAO, ...c };
 }
 
@@ -74,6 +75,9 @@ export function pessoa(f, p, hoje) {
   };
 }
 
+// VA da CCT proporcional aos dias trabalhados (cl. 10ª): valor do mês × dias trabalhados ÷ dias de referência
+export const vaProporcional = (pe, p) => r2(Math.max(pe.vaHoje, p.va * Math.min(1, (Number(pe.vtDias) || 0) / (Number(p.vaDiasBase) || 22))));
+
 // medias = { premioHoje, premioNovo, receita } já resolvidas (automático ou manual)
 export function calcula(pe, p, medias) {
   const piso = pe.funcao === 'geral' ? p.pisoGeral : pe.funcao === 'seco' ? p.pisoSeco : p.pisoLavador;
@@ -89,7 +93,7 @@ export function calcula(pe, p, medias) {
     quinq: r2(salN * p.quinqPct / 100 * Math.floor((Number(pe.anos) || 0) / 5)),
     premio: p.premioCenario === 'antigo' ? premioHoje : premioNovoRegra,
     vt,
-    va: pe.temVa ? r2(pe.vaValor != null ? pe.vaValor : Math.max(pe.vaHoje, p.va)) : r2(pe.vaHoje),
+    va: pe.temVa ? r2(pe.vaValor != null ? pe.vaValor : vaProporcional(pe, p)) : r2(pe.vaHoje),
   };
   const soma = (o) => r2(Object.values(o).reduce((a, v) => a + v, 0));
   hoje.total = soma(hoje); nova.total = soma({ ...nova, total: 0 });
