@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.26.1';
+const VERSAO = '2.26.2';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1438,6 +1438,7 @@ async function telaCCT() {
       <div class="calc">piso CCT <b>${brl(r.piso)}</b></div>
       <label class="chk"><input type="checkbox" id="cct-${pe.id}-caixa" data-cctp="${pe.id}" data-k="caixa" ${pe.caixa ? 'checked' : ''}> Faz caixa</label>
       <label class="chk insal-cel"><input type="checkbox" id="cct-${pe.id}-insal" data-cctp="${pe.id}" data-k="insal" ${pe.insal ? 'checked' : ''}> Insalubre <input class="pct-in" id="cct-${pe.id}-insalPct" data-cctp="${pe.id}" data-k="insalPct" inputmode="decimal" value="${fmtN(pe.insalPct != null ? pe.insalPct : p.insalPct)}" title="percentual sobre o salário mínimo (CCT: ${fmtN(p.insalPct)}%)">%</label>
+      <label class="chk insal-cel"><input type="checkbox" id="cct-${pe.id}-temVa" data-cctp="${pe.id}" data-k="temVa" ${pe.temVa ? 'checked' : ''}> VA R$ <input class="pct-in" style="width:4.2rem" id="cct-${pe.id}-vaValor" data-cctp="${pe.id}" data-k="vaValor" inputmode="decimal" value="${fmtN(pe.vaValor != null ? pe.vaValor : Math.max(pe.vaHoje, p.va))}" title="vale-alimentação por mês (CCT: mínimo ${brl(p.va)})"></label>
       <label class="chk"><input type="checkbox" id="cct-${pe.id}-incluir" data-cctp="${pe.id}" data-k="incluir" ${pe.incluir ? 'checked' : ''}> Incluir</label>
       <label>Salário hoje (R$)${inp(pe.id, 'salario', pe.salario)}</label>
       <label>VT por dia (R$)${inp(pe.id, 'vtDia', pe.vtDia)}</label>

@@ -62,6 +62,8 @@ export function pessoa(f, p, hoje) {
     caixa: e.caixa != null ? e.caixa : (f.fixos || []).some((x) => /caixa/i.test(x.desc || '')),
     insal: e.insal != null ? e.insal : funcao === 'lavador',
     insalPct: e.insalPct != null ? e.insalPct : null, // null = o percentual da CCT
+    temVa: e.temVa != null ? e.temVa : true,
+    vaValor: e.vaValor != null ? e.vaValor : null, // null = o mínimo da CCT
     anos: e.anos != null ? e.anos : anosDeCasa(f.admissao, hoje),
     salario: e.salario != null ? e.salario : Number(f.salario) || 0,
     vtDia: e.vtDia != null ? e.vtDia : Number(f.vtDia) || 0,
@@ -87,7 +89,7 @@ export function calcula(pe, p, medias) {
     quinq: r2(salN * p.quinqPct / 100 * Math.floor((Number(pe.anos) || 0) / 5)),
     premio: p.premioCenario === 'antigo' ? premioHoje : premioNovoRegra,
     vt,
-    va: r2(Math.max(pe.vaHoje, p.va)),
+    va: pe.temVa ? r2(pe.vaValor != null ? pe.vaValor : Math.max(pe.vaHoje, p.va)) : r2(pe.vaHoje),
   };
   const soma = (o) => r2(Object.values(o).reduce((a, v) => a + v, 0));
   hoje.total = soma(hoje); nova.total = soma({ ...nova, total: 0 });
