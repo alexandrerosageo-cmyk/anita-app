@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.24.0';
+const VERSAO = '2.25.0';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -189,6 +189,35 @@ function atualizarBarraSalvar() {
   el.querySelector('span').innerHTML = novo.querySelector('span').innerHTML;
 }
 window.addEventListener('beforeunload', (ev) => { if (Object.values(S.pendente).some(Boolean)) { ev.preventDefault(); ev.returnValue = ''; } });
+// ---------- sócio com acesso de visualização ----------
+const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar']);
+async function verificarSocio() {
+  const so = await S.store.perfilSocio();
+  S.socio = so || null;
+  if (so && !so.podeEditar) ativarLeitura();
+}
+function ativarLeitura() {
+  if (S.leitura) return;
+  S.leitura = true; document.body.classList.add('leitura');
+  const bloqueia = () => Promise.reject(new Error('Seu acesso é só de visualização.'));
+  for (const m of ['set', 'del', 'addPonto', 'updPonto', 'delPonto', 'criarAcesso', 'trocarSenha']) if (S.store[m]) S.store[m] = bloqueia;
+}
+async function montarSocios() {
+  const box = document.getElementById('listaSocios'); if (!box) return;
+  const lista = await S.store.list('socios').catch(() => []);
+  box.innerHTML = lista.length ? lista.map((x) => `<div class="item-folha"><span class="fixo-desc"><b>${esc(x.nome || x.id)}</b> · ${esc(x.id)}</span><label class="chk"><input type="checkbox" data-socio-edita="${esc(x.id)}" ${x.podeEditar ? 'checked' : ''}> pode editar</label><button class="btn link mini perigo" data-act="removerSocio" data-email="${esc(x.id)}">remover</button></div>`).join('') : 'Nenhum sócio cadastrado.';
+  const fm = document.getElementById('fSocio');
+  if (fm) fm.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(fm), email = String(fd.get('email')).trim().toLowerCase(), senha = String(fd.get('senha')), nome = String(fd.get('nome')).trim();
+    fm.querySelector('button').disabled = true;
+    let aviso = '';
+    try { await S.store.criarAcesso(email, senha); }
+    catch (e) { if (/email-already-in-use/.test(e.code || e.message)) aviso = ' (esse e-mail já tinha conta: ele entra com a senha que já usa)'; else { fm.querySelector('button').disabled = false; return toast('Não consegui criar: ' + e.message, true); } }
+    await S.store.set('socios', email, { nome, email, podeEditar: false, criado: new Date().toISOString() });
+    toast(`Sócio cadastrado: ${nome}${aviso}`); fm.reset(); fm.querySelector('button').disabled = false; montarSocios();
+  };
+}
 async function salvarCfg() { await S.store.set('config', 'app', S.cfg); }
 async function salvarFunc(f) { await S.store.set('funcionarios', f.id, f); }
 async function salvarFrota() { await S.store.set('frota', 'lista', { veiculos: S.frota }); }
@@ -233,6 +262,7 @@ async function iniciar() {
     if (S.store.modo === 'firebase' && !logado) return telaLogin(S.store.sessaoExpirou ? 'Sua sessão expirou (a senha pode ter sido trocada). Entre de novo.' : '');
     const perfil = await S.store.perfil();
     if (perfil && perfil.funcId) return iniciarFuncionario(perfil);
+    await verificarSocio();
   } catch (e) {
     $app.innerHTML = `<div class="card"><h2>Não consegui conectar ao Firebase</h2><p>${esc(e.message)}</p>
       <button class="btn" data-act="desconectar">Voltar ao modo local</button></div>`;
@@ -261,6 +291,7 @@ function telaLogin(erro) {
       await S.store.entrar(P.emailDeUsuario(fd.get('email')), fd.get('senha'));
       const perfil = await S.store.perfil();
       if (perfil && perfil.funcId) return iniciarFuncionario(perfil);
+      await verificarSocio();
       await carregarBase(); window.addEventListener('hashchange', rotear); rotear();
     }
     catch (e) { telaLogin('E-mail ou senha incorretos.'); }
@@ -295,7 +326,7 @@ async function rotear() {
 function moldura(corpo, titulo) {
   const r = S.rota;
   const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás']];
-  return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}</span></div><span class="topo-dir"><span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
+  return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
   <main>${corpo}</main>
   <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 }
@@ -906,8 +937,17 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
         && acesso().funcId == fid;
     }
-    match /{documento=**} {
-      allow read, write: if admin();
+    // sócios: veem tudo; só alteram se o administrador liberar (nunca os acessos)
+    function socio() {
+      return request.auth != null && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/socios/$(request.auth.token.email));
+    }
+    function socioEdita() {
+      return socio() && get(/databases/$(database)/documents/socios/$(request.auth.token.email)).data.podeEditar == true;
+    }
+    match /{colecao}/{documento=**} {
+      allow read: if admin() || socio();
+      allow write: if admin() || (socioEdita() && !(colecao in ['socios', 'equipeAcesso']));
     }
     match /equipeAcesso/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
@@ -1509,7 +1549,7 @@ async function telaAnalise(tipo, ref) {
 
   const corpo = `
   <div class="seg periodo">${[['mes', 'Mês'], ['tri', 'Trimestre'], ['ano', 'Ano'], ['per', 'Período']].map(([k, n]) => `<button data-act="anTipo" data-t="${k}" class="${tipo === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-  ${tipo === 'per' ? `<div class="linha"><input type="date" id="anIni" value="${ini}"><span>a</span><input type="date" id="anFim" value="${fim}"><button class="btn" data-act="anAplicar">ok</button></div>`
+  ${tipo === 'per' ? `<div class="linha livre"><input type="date" id="anIni" value="${ini}"><span>a</span><input type="date" id="anFim" value="${fim}"><button class="btn" data-act="anAplicar">ok</button></div>`
     : `<div class="navdata"><a class="btn ic" href="${navAlvo(-1)}">‹</a><b class="titmes">${esc(rotulo)}</b><a class="btn ic" href="${navAlvo(1)}">›</a></div>`}
   ${!t.dias ? '<section class="card"><p class="vazio">Sem movimento registrado neste período.</p></section>' : `
   <p class="mini centro">${t.dias} dias com movimento${ta.dias ? ` · comparação com ${pa.rotulo || `${dataBR(pa.ini)} a ${dataBR(pa.fim)}`}` : ''}</p>
@@ -1836,6 +1876,9 @@ async function telaAjustes() {
          <button class="btn" data-act="conectar">Conectar</button></details>`}
   </section>
 
+  ${S.socio ? `<section class="card"><h3>Seu acesso</h3><p>${S.leitura ? '👁 Você pode <b>ver</b> tudo no app, mas não alterar. Para editar, peça ao Alexandre.' : '✏️ Você pode ver e editar.'}</p><p class="mini">O PDF de pagamento do dia 1º fica em Equipe → quadro "Pagamento" → "📄 PDF para o financeiro".</p></section>` : `<section class="card" id="cardSocios"><h3>Sócios <small>acesso para ver o app; editar só se você liberar</small></h3><div id="listaSocios" class="mini">Carregando…</div>
+    <form id="fSocio" class="linha"><input name="nome" placeholder="nome" required><input name="email" type="email" placeholder="e-mail" required><input name="senha" placeholder="senha (6+)" minlength="6" required><button class="btn">Cadastrar sócio</button></form>
+    <p class="mini">O sócio entra no mesmo endereço do app com o e-mail e a senha. Depois de cadastrar o primeiro sócio, publique de novo as regras do Firebase (Equipe → Ponto e acesso da equipe → Regras).</p></section>`}
   <form class="card" id="fRegras">
     <h3>Regras de premiação</h3>
     <label>Início da vigência do regulamento novo<input type="date" name="vigencia" value="${c.vigencia}"></label>
@@ -1912,6 +1955,7 @@ async function telaAjustes() {
     <p class="mini">Versão ${VERSAO} · <a href="./atualizar.html">forçar atualização</a></p>
   </section>`;
   $app.innerHTML = moldura(corpo, 'Ajustes');
+  if (!S.socio) montarSocios();
 
   document.getElementById('fRegras').onsubmit = async (ev) => {
     ev.preventDefault(); const fd = new FormData(ev.target);
@@ -2027,6 +2071,7 @@ $app.addEventListener('click', async (ev) => {
   const el = ev.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act;
   if (act === 'irData' || act === 'feriado') return;
+  if (S.leitura && !ACOES_LIVRES.has(act)) { toast('Seu acesso é só de visualização', true); return; }
   const ctx = S.ctxDia;
   switch (act) {
     case 'tipo': S.tipoSel = el.dataset.t; telaDia(ctx.iso); break;
@@ -2040,6 +2085,7 @@ $app.addEventListener('click', async (ev) => {
       if (ce.fechados[dia]) delete ce.fechados[dia]; else { ce.fechados[dia] = true; delete ce.sabados[dia]; }
       S.cfg.escala = ce; await salvarCfg(); agendarPortal(); redesenhar(() => telaEscala(S.ctxEscala)); break;
     }
+    case 'removerSocio': if (confirm(`Remover o acesso de ${el.dataset.email}?`)) { await S.store.del('socios', el.dataset.email); toast('Acesso removido'); montarSocios(); } break;
     case 'escSemana': S.semEsc = el.dataset.d; telaEscala(S.ctxEscala); break;
     case 'escGerar': {
       const marcados = [...document.querySelectorAll('.esc-rod:checked')].map((x) => x.value), ano = el.dataset.ano, ce = cfgEscala();
@@ -2317,6 +2363,7 @@ $app.addEventListener('input', (ev) => {
 
 $app.addEventListener('change', async (ev) => {
   const el = ev.target;
+  if (S.leitura && !el.closest('.livre')) { toast('Seu acesso é só de visualização', true); return; }
   if (['detNome', 'detValor', 'detObs', 'placaSul', 'motSul', 'modSul', 'ticketSul', 'motPadrao', 'cortNome'].includes(el.id)) return;
   if (el.dataset.act === 'irData' && el.value) { location.hash = '#/hoje/' + el.value; return; }
   if (el.dataset.act === 'feriado') { const d = diaAtual(); if (el.checked) d.feriado = true; else delete d.feriado; salvarMes(S.ctxDia.mk); telaDia(S.ctxDia.iso); return; }
@@ -2340,6 +2387,7 @@ $app.addEventListener('change', async (ev) => {
     cur[+el.dataset.i] = el.value; ce.funcionamento[d] = cur; S.cfg.escala = ce; await salvarCfg(); agendarPortal(); status('Salvo ✓'); redesenhar(() => telaEscala(S.ctxEscala)); return;
   }
   if (el.dataset.escDesde) { const ce = cfgEscala(); ce.desde = el.value || E.DESDE_PADRAO; S.cfg.escala = ce; await salvarCfg(); agendarPortal(); toast('Salvo'); telaEscala(S.ctxEscala); return; }
+  if (el.dataset.socioEdita) { const id = el.dataset.socioEdita, x = await S.store.get('socios', id); await S.store.set('socios', id, { ...(x || {}), podeEditar: el.checked }); toast(el.checked ? 'Edição liberada' : 'Agora só visualização'); return; }
   if (el.dataset.pontoCfg) {
     const k = el.dataset.pontoCfg, loc = await localTrabalho(), v = num(el.value);
     loc[k] = k === 'raio' ? Math.max(30, v || 150) : Math.max(0, v); await S.store.set('config', 'local', loc); toast('Salvo'); return;

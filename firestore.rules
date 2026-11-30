@@ -16,8 +16,17 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
         && acesso().funcId == fid;
     }
-    match /{documento=**} {
-      allow read, write: if admin();
+    // sócios: veem tudo; só alteram se o administrador liberar (nunca os acessos)
+    function socio() {
+      return request.auth != null && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/socios/$(request.auth.token.email));
+    }
+    function socioEdita() {
+      return socio() && get(/databases/$(database)/documents/socios/$(request.auth.token.email)).data.podeEditar == true;
+    }
+    match /{colecao}/{documento=**} {
+      allow read: if admin() || socio();
+      allow write: if admin() || (socioEdita() && !(colecao in ['socios', 'equipeAcesso']));
     }
     match /equipeAcesso/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
