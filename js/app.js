@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.23.1';
+const VERSAO = '2.24.0';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -246,7 +246,7 @@ async function iniciar() {
 
 function telaLogin(erro) {
   $app.innerHTML = `<div class="login">
-    <div class="logo">🚗💧</div><h1>Estacionamento Anita</h1>
+    <img class="logo-login" src="icons/logo.png" alt="Anita Parking"><h1>Estacionamento Anita</h1>
     <form id="fLogin" class="card">
       <label>E-mail ou usuário<input type="text" name="email" autocomplete="username" autocapitalize="none" required></label>
       <label>Senha<input type="password" name="senha" autocomplete="current-password" required></label>
@@ -295,7 +295,7 @@ async function rotear() {
 function moldura(corpo, titulo) {
   const r = S.rota;
   const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás']];
-  return `<header class="topo"><div><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}</div><span class="topo-dir"><span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
+  return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}</span></div><span class="topo-dir"><span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
   <main>${corpo}</main>
   <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 }
@@ -433,7 +433,7 @@ function folhaConvDia(iso, dia) {
   const maxH = Math.max(r.cfg.vagas, ...r.horas.map((h) => h.max), 1);
   const perm = (x) => x.s == null ? '—' : (() => { const m = Math.round(Math.min(x.s, 1439) - x.e); return `${Math.floor(m / 60)}h${C.pad(m % 60)}`; })();
   return `<section class="pdf-pag">
-    <header class="pdf-cab"><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div><div class="pdf-tit">Convênio ${esc(c.nome)}<small>${C.ehSabado(iso) ? 'Sábado' : 'Feriado'}, ${dataBR(iso)}</small></div></header>
+    <header class="pdf-cab"><div class="pdf-marca"><img src="icons/logo.png" alt=""><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div></div><div class="pdf-tit">Convênio ${esc(c.nome)}<small>${C.ehSabado(iso) ? 'Sábado' : 'Feriado'}, ${dataBR(iso)}</small></div></header>
     <div class="pdf-resumo">
       <div><span>${r.carros}</span><small>carros do convênio</small></div>
       <div><span>${r.pico}</span><small>pico simultâneo${r.momentoPico ? ' (' + r.momentoPico + ')' : ''}</small></div>
@@ -463,7 +463,7 @@ async function telaConvPdf(ref) {
   if (!dias.length) { $app.innerHTML = moldura('<div class="card">Sem cálculo do convênio para este período.</div>'); return; }
   const tot = dias.reduce((a, [, d]) => a + d.convSab.res.total, 0);
   const capa = ehMes ? `<section class="pdf-pag">
-    <header class="pdf-cab"><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div><div class="pdf-tit">Convênio ${esc(c.nome)}<small>Fechamento de ${nomeMes(mk)}</small></div></header>
+    <header class="pdf-cab"><div class="pdf-marca"><img src="icons/logo.png" alt=""><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div></div><div class="pdf-tit">Convênio ${esc(c.nome)}<small>Fechamento de ${nomeMes(mk)}</small></div></header>
     <table class="pdf-tab"><thead><tr><th>Data</th><th>Dia</th><th>Carros</th><th>Pico</th><th>Extras</th><th>Valor do dia</th><th>Extras R$</th><th>Total</th></tr></thead><tbody>
     ${dias.map(([dd, d]) => { const r = d.convSab.res, iso = `${mk}-${dd}`; return `<tr><td>${dataBR(iso)}</td><td>${C.ehSabado(iso) ? 'sábado' : 'feriado'}</td><td>${r.carros}</td><td>${r.pico}</td><td>${r.extras}</td><td>${brl(r.valorDia)}</td><td>${brl(r.valorExtras)}</td><td><b>${brl(r.total)}</b></td></tr>`; }).join('')}
     <tr class="t"><td colspan="7">Total a pagar em ${nomeMes(mk)}</td><td>${brl(tot)}</td></tr></tbody></table>
@@ -729,7 +729,7 @@ async function telaPagtoPdf(mk) {
   document.title = `Pagamento ${dataBR(diaPg)} - Anita`;
   $app.innerHTML = `<div class="pdf-barra naoimprime"><a class="btn" href="#/equipe/${mk}">‹ Voltar</a><button class="btn grande-inline" data-act="imprimir">🖨️ Imprimir / salvar PDF</button></div>
     <div class="pdf"><section class="pdf-pag">
-      <header class="pdf-cab"><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div><div class="pdf-tit">Pagamentos de ${dataBR(diaPg)}<small>Prêmios, extras e descontos de ${nomeMes(mk)} + VT de ${nomeMes(mkProx)}</small></div></header>
+      <header class="pdf-cab"><div class="pdf-marca"><img src="icons/logo.png" alt=""><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div></div><div class="pdf-tit">Pagamentos de ${dataBR(diaPg)}<small>Prêmios, extras e descontos de ${nomeMes(mk)} + VT de ${nomeMes(mkProx)}</small></div></header>
       <table class="pdf-tab"><thead><tr><th>Funcionário</th><th>Chave PIX</th><th>Prêmio</th><th>Extras</th><th>Desc.</th><th>VT ${nomeMes(mkProx).slice(0, 3)}</th><th>A pagar</th></tr></thead><tbody>
       ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b>${l.det.length ? `<small>${esc(l.det.join(' · '))}</small>` : ''}</td><td class="pix">${l.f.pix ? esc(l.f.pix) : '<span class="neg">sem PIX no cadastro</span>'}</td><td>${brl(l.r.premio)}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td><td>${brl(l.vt.vt)}<small>${l.vt.vtDias} × ${brl(l.vt.vtDia)}</small></td><td><b>${brl(l.total)}</b></td></tr>`).join('')}
       <tr class="tot"><td colspan="2">Total</td><td>${brl(soma((l) => l.r.premio))}</td><td>${brl(soma((l) => l.r.extras))}</td><td>${soma((l) => l.r.descontos) ? '−' + brl(soma((l) => l.r.descontos)) : '—'}</td><td>${brl(soma((l) => l.vt.vt))}</td><td><b>${brl(soma((l) => l.total))}</b></td></tr>
@@ -1174,7 +1174,7 @@ async function telaFuncionario(msg) {
       <div class="sab-lista">${l.map((x) => `<div class="${x.eu ? 'eu' : ''} ${x.fechado ? 'fech' : ''}"><b>${dataBR(x.sab).slice(0, 5)}</b><span>${x.fechado ? 'não abrimos' : x.nomes.length ? esc(x.nomes.join(', ')) : 'a definir'}</span></div>`).join('')}</div>`).join('')
       + (es.folgas && es.folgas.length ? `<p class="mini">Suas folgas pelo sábado trabalhado: <b>${es.folgas.map((d) => `${nomeDia(d)} ${dataBR(d).slice(0, 5)}`).join(', ')}</b>.</p>` : (hoje < es.desde ? `<p class="mini">A escala 5x2, com folga depois do sábado trabalhado, começa em ${dataBR(es.desde)}.</p>` : ''))
     : '';
-  $app.innerHTML = `<header class="topo"><div><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></div><span class="topo-dir"><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
+  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></span></div><span class="topo-dir"><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
   <main class="func-app">
     <section class="card">
       ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}${msg ? `<p class="${msg.erro ? 'erro' : 'ok'}">${esc(msg.txt)}</p>` : ''}
@@ -1739,7 +1739,7 @@ async function telaSulgasPdf(ref) {
   $app.innerHTML = `<div class="pdf-barra naoimprime"><a class="btn" href="${voltar}">‹ Voltar</a><button class="btn grande-inline" data-act="imprimir">🖨️ Imprimir / salvar PDF</button></div>
     <p class="mini centro naoimprime">No celular: toque em "Imprimir / salvar PDF" e escolha <b>Salvar como PDF</b>.</p>
     <div class="pdf"><section class="pdf-pag">
-      <header class="pdf-cab"><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div><div class="pdf-tit">Lavagens Sulgás<small>Período de ${dataBR(per.ini)} a ${dataBR(per.fim)}</small>${fech ? `<small>Fechamento nº ${fech.numero}</small>` : ''}${titulo ? `<small class="previa">${titulo}</small>` : ''}</div></header>
+      <header class="pdf-cab"><div class="pdf-marca"><img src="icons/logo.png" alt=""><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div></div><div class="pdf-tit">Lavagens Sulgás<small>Período de ${dataBR(per.ini)} a ${dataBR(per.fim)}</small>${fech ? `<small>Fechamento nº ${fech.numero}</small>` : ''}${titulo ? `<small class="previa">${titulo}</small>` : ''}</div></header>
       <div class="pdf-resumo tres">
         <div><span>${itens.length}</span><small>lavagens no período</small></div>
         <div><span>${Object.keys(porPlaca).length}</span><small>veículos atendidos</small></div>

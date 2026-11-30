@@ -362,3 +362,9 @@ tr.pago td { background: #f0f8f2; }
 .pdf-tab td small { display: block; color: #666; font-size: 10px; }
 tr.pt-falta td { background: #fff4d6; }
 tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; white-space: nowrap; }
+/* logo */
+.topo .marca { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.topo .marca img { width: 38px; height: 38px; border-radius: 50%; background: #fff; flex: none; }
+.logo-login { width: 140px; height: 140px; display: block; margin: 0 auto .6rem; }
+.pdf-marca { display: flex; align-items: center; gap: .7rem; }
+.pdf-marca img { width: 58px; height: 58px; }
