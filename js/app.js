@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.25.1';
+const VERSAO = '2.25.2';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -189,6 +189,13 @@ function atualizarBarraSalvar() {
   el.querySelector('span').innerHTML = novo.querySelector('span').innerHTML;
 }
 window.addEventListener('beforeunload', (ev) => { if (Object.values(S.pendente).some(Boolean)) { ev.preventDefault(); ev.returnValue = ''; } });
+// conta de funcionário (usuário@anitaparking.app) nunca abre o app de administração
+const ehContaFuncionario = () => S.store.modo === 'firebase' && /@anitaparking\.app$/i.test(((S.store.usuario() || {}).email) || '');
+function telaSemAcessoFunc() {
+  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b></span></div></header>
+  <main><section class="card"><h3>Acesso não liberado</h3><p>Seu usuário existe, mas o acesso ao ponto ainda não foi liberado. Avise o Alexandre.</p><button class="btn" data-act="sairFunc">Sair</button></section></main>`;
+}
+
 // ---------- sócio com acesso de visualização ----------
 const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar']);
 async function verificarSocio() {
@@ -262,6 +269,7 @@ async function iniciar() {
     if (S.store.modo === 'firebase' && !logado) return telaLogin(S.store.sessaoExpirou ? 'Sua sessão expirou (a senha pode ter sido trocada). Entre de novo.' : '');
     const perfil = await S.store.perfil();
     if (perfil && perfil.funcId) return iniciarFuncionario(perfil);
+    if (ehContaFuncionario()) return telaSemAcessoFunc();
     await verificarSocio();
   } catch (e) {
     $app.innerHTML = `<div class="card"><h2>Não consegui conectar ao Firebase</h2><p>${esc(e.message)}</p>
@@ -291,6 +299,7 @@ function telaLogin(erro) {
       await S.store.entrar(P.emailDeUsuario(fd.get('email')), fd.get('senha'));
       const perfil = await S.store.perfil();
       if (perfil && perfil.funcId) return iniciarFuncionario(perfil);
+      if (ehContaFuncionario()) return telaSemAcessoFunc();
       await verificarSocio();
       await carregarBase(); window.addEventListener('hashchange', rotear); rotear();
     }
