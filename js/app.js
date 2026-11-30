@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.25.3';
+const VERSAO = '2.26.0';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1066,16 +1066,29 @@ async function bancoHoras(f, mk) {
   let saldo = 0, dias = 0, pagoMin = 0;
   for (const d of P.porDia(marcas)) {
     const sd = P.saldoDia(d, h);
-    if (pagoComoExtra(M, f.id, d.dia)) { pagoMin += Math.max(0, sd.saldo); continue; }
-    saldo += sd.saldo; dias++;
+    const pg = minPagos(M, f.id, d.dia, sd.saldo);
+    pagoMin += pg; saldo += sd.saldo - pg; dias++;
   }
   return { saldo, dias, pagoMin };
+}
+// paga como extra parte (ou todo) do saldo do dia; o restante fica no banco de horas
+async function definirExtra(fid, dia, min) {
+  const mk = mkDe(dia), M = await mes(mk), f = S.funcs.find((x) => x.id === fid);
+  M.folha = M.folha || {}; const fo = M.folha[fid] = M.folha[fid] || {};
+  fo.extras = (fo.extras || []).filter((e) => e.ponto !== dia);
+  if (min > 0) fo.extras.push({ desc: `Horas extras ${dia.slice(8)}/${dia.slice(5, 7)} (${P.fmtHoras(min)})`, valor: P.valorExtra(min, f.salario), ponto: dia, min });
+  M.folhaApp = true; salvarMes(mk); await gravarMes(mk).catch(() => {});
+  status('Salvo ✓'); redesenhar(() => telaPontoEquipe(S.ctxPonto));
 }
 let timerPortal = null;
 function agendarPortal() { if (!S.acessos || !S.acessos.length) return; clearTimeout(timerPortal); timerPortal = setTimeout(() => publicarPortais(true).catch(() => {}), 4000); }
 
 // ----- tela do administrador: #/ponto/AAAA-MM -----
-const pagoComoExtra = (M, fid, dia) => ((M.folha || {})[fid] || {}).extras && M.folha[fid].extras.some((e) => e.ponto === dia);
+const extraDoDia = (M, fid, dia) => ((((M.folha || {})[fid] || {}).extras) || []).find((e) => e.ponto === dia) || null;
+const pagoComoExtra = (M, fid, dia) => !!extraDoDia(M, fid, dia);
+// minutos do dia pagos como extra (o resto do saldo fica no banco)
+const minPagos = (M, fid, dia, saldo) => { const e = extraDoDia(M, fid, dia); return e ? Math.min(Math.max(0, saldo), e.min ?? Math.max(0, saldo)) : 0; };
+const lerDuracao = (t) => { t = String(t || '').trim().replace(',', '.'); if (!t) return 0; if (t.includes(':')) { const [h, m] = t.split(':').map(Number); return (h || 0) * 60 + (m || 0); } if (/h/i.test(t)) { const [h, m] = t.toLowerCase().split('h').map(Number); return (h || 0) * 60 + (m || 0); } const n = Number(t); return n <= 12 ? Math.round(n * 60) : Math.round(n); };
 async function telaPontoEquipe(mk) {
   const local = await localTrabalho(), jan = { ...P.JANELA_PADRAO, ...local };
   const M = await mes(mk);
@@ -1092,12 +1105,12 @@ async function telaPontoEquipe(mk) {
     for (let d = 1; d <= ateDia; d++) {
       const iso = `${mk}-${C.pad(d)}`, dd = porData[iso] || { dia: iso, por: {}, marcas: [], minutos: 0 };
       if (!P.expediente(h, iso) && !dd.marcas.length) continue;
-      const s = P.saldoDia(dd, h), pago = pagoComoExtra(M, f.id, iso);
-      linhas.push({ iso, dd, ...s, pago });
+      const s = P.saldoDia(dd, h), ex = extraDoDia(M, f.id, iso), pagoMin = minPagos(M, f.id, iso, s.saldo);
+      linhas.push({ iso, dd, ...s, pago: !!ex, pagoMin, pagoValor: ex ? Number(ex.valor) || 0 : 0 });
     }
     const trab = linhas.reduce((a, l) => a + l.trab, 0), prev = linhas.reduce((a, l) => a + l.previsto, 0);
     const nSemAlm = linhas.filter((l) => l.semAlmoco).length, nInc = linhas.filter((l) => l.incompleto).length;
-    const banco = linhas.filter((l) => !l.pago && l.dd.marcas.length).reduce((a, l) => a + l.saldo, 0);
+    const banco = linhas.filter((l) => l.dd.marcas.length).reduce((a, l) => a + l.saldo - l.pagoMin, 0);
     const pagoR = linhas.filter((l) => l.pago).reduce((a, l) => a + (((M.folha[f.id].extras.find((e) => e.ponto === l.iso)) || {}).valor || 0), 0);
     const cel = (l, k) => { const x = l.dd.por[k]; return `<input type="time" class="hora-in ${x && x.ok === false ? 'neg' : ''} ${x && x.manual ? 'manual' : ''}" data-pm="${f.id}" data-dia="${l.iso}" data-tipo="${k}" data-id="${x ? x.id : ''}" value="${x ? P.horaDe(x.ts) : ''}" title="${x ? (x.manual ? 'ajustado pelo administrador' : x.dist != null ? `${x.dist} m do local` : '') : 'sem marcação'}">`; };
     blocos.push(`<section class="card" id="pt-${f.id}"><h3>${esc(f.nome)} <small>${temH ? esc(resumoHorario(f)) : '<span class="neg">sem horário: cadastre na ficha (Equipe)</span>'}</small></h3>
@@ -1108,7 +1121,8 @@ async function telaPontoEquipe(mk) {
       ${linhas.length ? `<div class="rola"><table class="tab ponto-tab"><thead><tr><th>Dia</th><th>Entr.</th><th>Alm.</th><th>Volta</th><th>Saída</th><th class="r">Trab.</th><th class="r">Saldo</th><th>Extra</th></tr></thead><tbody>
       ${linhas.map((l) => `<tr class="${l.pago ? 'pago' : ''} ${l.semAlmoco || l.incompleto ? 'pt-falta' : ''}"><td>${l.iso.slice(8)}/${l.iso.slice(5, 7)}<small>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(l.iso + 'T12:00').getDay()]}</small></td>${P.TIPOS.map(([k]) => `<td>${cel(l, k)}</td>`).join('')}
         <td class="r">${P.fmtHoras(l.trab)}${l.semAlmoco ? `<small class="alerta">sem almoço: −${l.almocoPrevisto} min</small>` : l.incompleto ? '<small class="alerta">marcação incompleta</small>' : ''}</td><td class="r ${l.saldo > 0 ? 'pos' : l.saldo < 0 ? 'neg' : ''}">${l.dd.marcas.length ? P.fmtSaldo(l.saldo) : '—'}</td>
-        <td>${l.saldo > 0 || l.pago ? `<label class="chk"><input type="checkbox" data-pextra="${f.id}" data-dia="${l.iso}" data-min="${Math.max(0, l.saldo)}" ${l.pago ? 'checked' : ''}> ${l.pago ? 'pago' : brl(P.valorExtra(l.saldo, f.salario))}</label>` : ''}</td></tr>`).join('')}
+        <td>${l.saldo > 0 || l.pago ? `<div class="extra-cel"><input class="hora-in" inputmode="numeric" data-pextra="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}" value="${l.pagoMin ? P.minParaHora(l.pagoMin) : ''}" placeholder="0:00" title="horas a pagar (até ${P.fmtHoras(Math.max(0, l.saldo))})"><button class="btn link mini" data-act="extraTudo" data-f="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}">tudo</button>
+          <small>${l.pagoMin ? `paga ${P.fmtHoras(l.pagoMin)} = ${brl(l.pagoValor)}${l.saldo - l.pagoMin > 0 ? ` · banco ${P.fmtHoras(l.saldo - l.pagoMin)}` : ''}` : `tudo no banco · pagar tudo: ${brl(P.valorExtra(Math.max(0, l.saldo), f.salario))}`}</small></div>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="mini">Nenhum dia de expediente neste mês até hoje.</p>'}
     </section>`);
   }
@@ -1117,7 +1131,7 @@ async function telaPontoEquipe(mk) {
   <p><a href="#/equipe" class="btn link">‹ Equipe</a></p>
   <div class="navdata"><a class="btn ic" href="#/ponto/${somaMes(mk, -1)}">‹</a><b>Ponto de ${nomeMes(mk)}</b><a class="btn ic" href="#/ponto/${somaMes(mk, 1)}">›</a></div>
   ${blocos.join('')}
-  <p class="mini">Toque num horário para corrigir (apagar o campo remove a marcação). Em vermelho: marcado fora do local. Saldo positivo vai para o banco de horas; marque "Extra" para pagar aquele dia como hora extra na folha do mês (50% nas 2 primeiras horas, 100% nas demais; hora = salário ÷ 220).</p>
+  <p class="mini">Toque num horário para corrigir (apagar o campo remove a marcação). Em vermelho: marcado fora do local. Saldo positivo vai para o banco de horas; em "Extra", digite quantas horas daquele dia pagar (ex.: 1:30) ou toque em "tudo" — o que não for pago fica no banco (50% nas 2 primeiras horas, 100% nas demais; hora = salário ÷ 220).</p>
   <section class="card"><h3>Local de trabalho e horário dos botões</h3>
     <p>${local.lat != null ? `Local definido em ${local.lat.toFixed(5)}, ${local.lng.toFixed(5)} · <a href="https://maps.google.com/?q=${local.lat},${local.lng}" target="_blank" rel="noopener">ver no mapa</a>` : '<b class="neg">Local ainda não definido: os funcionários não conseguem bater o ponto.</b>'}</p>
     <button class="btn" data-act="pontoLocalAqui">📍 Usar minha localização atual (estando no estacionamento)</button>
@@ -2111,6 +2125,7 @@ $app.addEventListener('click', async (ev) => {
       S.cfg.escala = ce; await salvarCfg(); agendarPortal(); redesenhar(() => telaEscala(S.ctxEscala)); break;
     }
     case 'removerSocio': if (confirm(`Remover o acesso de ${el.dataset.email}?`)) { await S.store.del('socios', el.dataset.email); toast('Acesso removido'); montarSocios(); } break;
+    case 'extraTudo': await definirExtra(el.dataset.f, el.dataset.dia, Number(el.dataset.max) || 0); break;
     case 'escSemana': S.semEsc = el.dataset.d; telaEscala(S.ctxEscala); break;
     case 'escGerar': {
       const marcados = [...document.querySelectorAll('.esc-rod:checked')].map((x) => x.value), ano = el.dataset.ano, ce = cfgEscala();
@@ -2437,10 +2452,7 @@ $app.addEventListener('change', async (ev) => {
   }
   if (el.dataset.pextra) {
     const fid = el.dataset.pextra, dia = el.dataset.dia, mk = mkDe(dia), M = await mes(mk), f = S.funcs.find((x) => x.id === fid);
-    const fo = (M.folha = M.folha || {})[fid] = (M.folha || {})[fid] || {}; fo.extras = (fo.extras || []).filter((e) => e.ponto !== dia);
-    if (el.checked) { const min = Number(el.dataset.min) || 0; fo.extras.push({ desc: `Horas extras ${dia.slice(8)}/${dia.slice(5, 7)} (${P.fmtHoras(min)})`, valor: P.valorExtra(min, f.salario), ponto: dia }); }
-    M.folhaApp = true; salvarMes(mk); await gravarMes(mk).catch(() => {});
-    redesenhar(() => telaPontoEquipe(S.ctxPonto)); return;
+    await definirExtra(fid, dia, Math.min(lerDuracao(el.value), Number(el.dataset.max) || 0)); return;
   }
   if (el.dataset.cct || el.dataset.cctp) {
     const c = S.cfg.cct = S.cfg.cct || {};

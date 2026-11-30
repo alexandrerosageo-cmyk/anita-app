@@ -378,3 +378,4 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .leitura main form.livre button.senha-ok { display: inline-block !important; }
 .leitura main form.livre input { pointer-events: auto; background: #fff; }
 .calc-deb { display: block; font-size: .7rem; color: var(--suave); margin-top: .15rem; }
+.extra-cel { display: flex; flex-wrap: wrap; gap: .2rem; align-items: center; min-width: 9rem; } .extra-cel small { flex-basis: 100%; font-size: .68rem; color: var(--suave); white-space: normal; }
