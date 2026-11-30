@@ -374,3 +374,6 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .leitura .salvarbar, .leitura main form button, .leitura main [data-act]:not([data-act="imprimir"]):not([data-act="escSemana"]):not([data-act="portalMes"]):not([data-act="sair"]):not([data-act="anTipo"]):not([data-act="anAplicar"]):not([data-act="detToggle"]):not([data-act="toggleContador"]):not([data-act="tipo"]):not([data-act="excelBaixar"]):not([data-act="exportar"]):not([data-act="copiarSulgas"]):not([data-act="copiarSulgasAberto"]):not([data-act="convCopiar"]) { display: none !important; }
 .leitura main input, .leitura main select, .leitura main textarea { pointer-events: none; background: #f5f7f9; }
 .leitura main .livre input, .leitura main .livre select { pointer-events: auto; background: #fff; }
+
+.leitura main form.livre button.senha-ok { display: inline-block !important; }
+.leitura main form.livre input { pointer-events: auto; background: #fff; }

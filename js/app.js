@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.25.0';
+const VERSAO = '2.25.1';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1868,7 +1868,10 @@ async function telaAjustes() {
   <section class="card"><h3>Banco de dados</h3>
     ${S.store.modo === 'firebase'
       ? `<p>Conectado ao Firebase <b>${esc((lerConfigFirebase() || {}).projectId)}</b> como <b>${esc(u && u.email)}</b>.</p>
-         <div class="linha"><button class="btn" data-act="sair">Sair</button><button class="btn link" data-act="desconectar">Desconectar este aparelho</button></div>`
+         <div class="linha"><button class="btn" data-act="sair">Sair</button><button class="btn link" data-act="desconectar">Desconectar este aparelho</button></div>
+         <details class="livre"><summary>Trocar minha senha</summary>
+           <form id="fMinhaSenha" class="linha livre"><input type="password" name="senha" minlength="6" required autocomplete="new-password" placeholder="nova senha (6+)"><input type="password" name="senha2" minlength="6" required autocomplete="new-password" placeholder="repita a nova senha"><button class="btn senha-ok">Trocar senha</button></form>
+         </details>`
       : `<p><b>Modo local:</b> os dados ficam só neste aparelho. Toque abaixo para voltar a usar o banco na nuvem.</p>
          <button class="btn" data-act="voltarFirebase">Conectar ao Firebase do estacionamento</button>
          <details><summary class="mini">Usar outro projeto Firebase</summary>
@@ -1955,6 +1958,14 @@ async function telaAjustes() {
     <p class="mini">Versão ${VERSAO} · <a href="./atualizar.html">forçar atualização</a></p>
   </section>`;
   $app.innerHTML = moldura(corpo, 'Ajustes');
+  const fms = document.getElementById('fMinhaSenha');
+  if (fms) fms.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(fms), a = String(fd.get('senha')), b = String(fd.get('senha2'));
+    if (a !== b) return toast('As duas senhas não são iguais', true);
+    try { await S.store.au.updatePassword(S.store.user, a); toast('Senha trocada. Use a nova senha no próximo login.'); fms.reset(); }
+    catch (e) { toast(/recent-login/.test(e.code || '') ? 'Por segurança, saia, entre de novo e troque a senha logo em seguida.' : 'Não consegui trocar: ' + e.message, true); }
+  };
   if (!S.socio) montarSocios();
 
   document.getElementById('fRegras').onsubmit = async (ev) => {
