@@ -50,7 +50,10 @@ export function diasDoCadastro(h) {
 export const pessoaDe = (f) => ({
   id: f.id, nome: f.nome, funcao: f.funcao || 'lavador', atende: f.funcao === 'atendente',
   dias: diasDoCadastro(f.horario), folgaApos: Number((f.horario || {}).folgaApos || 3), cobertura: (f.horario || {}).cobertura || null,
+  ferias: f.ferias || [], admissao: f.admissao || null, desligamento: f.desligamento || null,
 });
+// férias que cobrem a data (se houver)
+export const feriasEm = (p, iso) => (p.ferias || []).find((v) => v.ini && v.fim && iso >= v.ini && iso <= v.fim) || null;
 
 export const trabalhaSabado = (id, sab, sabados) => ((sabados || {})[sab] || []).includes(id);
 const rodizioValendo = (ctx, iso) => iso >= (ctx.desde || DESDE_PADRAO);
@@ -62,12 +65,17 @@ export const folgaAposSabado = (p, iso, ctx) => rodizioValendo(ctx, iso) && dow(
 export function diaDe(p, iso, ctx) {
   const d = dow(iso);
   if ((ctx.fechados || {})[iso] || d === 0) return { t: null, motivo: 'fechado' };
+  if (feriasEm(p, iso)) return { t: null, motivo: 'férias' };
+  if ((p.admissao && iso < p.admissao) || (p.desligamento && iso > p.desligamento)) return { t: null, motivo: 'fora' };
   if (d === 6) {
     const marcado = (ctx.sabados || {})[iso];
     const vai = marcado ? marcado.includes(p.id) : !rodizioValendo(ctx, iso) && !!p.dias[6];
     return vai ? { t: turno(p.dias[6] || { e: '09:30', s: '15:30', a: 15 }), motivo: 'sábado' } : { t: null, motivo: 'folga' };
   }
   if (folgaAposSabado(p, iso, ctx)) return { t: null, motivo: 'folga do sábado' };
+  // cobre as férias de um colega (indicado nas férias) ou a folga de sábado de um colega da mesma função
+  const feriasDe = (ctx.pessoas || []).find((o) => o.id !== p.id && (feriasEm(o, iso) || {}).cobre === p.id);
+  if (feriasDe) { const t = turno(p.cobertura) || turno(p.dias[d]); if (t) return { t, motivo: 'cobre férias', de: feriasDe.id, forma: feriasEm(feriasDe, iso).forma }; }
   if (p.cobertura && (ctx.pessoas || []).some((o) => o.id !== p.id && o.funcao === p.funcao && folgaAposSabado(o, iso, ctx))) {
     const t = turno(p.cobertura); if (t) return { t, motivo: 'cobertura' };
   }
@@ -154,5 +162,49 @@ export function calendario(p, de, ate, ctx) {
     const { t } = diaDe(p, iso, ctx);
     out[iso] = t ? { ini: t.e, fim: t.s, almoco: t.a, previsto: t.trab } : null;
   }
+  return out;
+}
+
+// ----- férias: 30 dias por período aquisitivo de 12 meses (CLT art. 130; CCT) -----
+export const DIAS_FERIAS = 30;
+export const diasEntre = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000) + 1;
+const somaAnos = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return `${y + n}-${p2(m)}-${p2(d)}`; };
+// períodos aquisitivos desde a admissão, com dias gozados (férias tiradas ou marcadas) atribuídos ao período mais antigo em aberto
+export function saldoFerias(f, hoje) {
+  const lista = [...(f.ferias || [])].filter((v) => v.ini && v.fim).sort((a, b) => (a.ini < b.ini ? -1 : 1));
+  const periodos = [];
+  if (f.admissao) {
+    for (let i = 0; ; i++) {
+      const ini = somaAnos(f.admissao, i), fim = addDias(somaAnos(f.admissao, i + 1), -1);
+      if (ini > hoje && i > 0) break;
+      periodos.push({ ini, fim, completo: fim < hoje, limite: addDias(somaAnos(f.admissao, i + 2), -1), gozados: 0, marcados: 0 });
+      if (i > 60) break;
+    }
+  }
+  let resto = lista.map((v) => ({ ...v, dias: Number(v.dias) || diasEntre(v.ini, v.fim) }));
+  for (const v of resto) {
+    let n = v.dias;
+    for (const per of periodos) {
+      if (!n) break;
+      const livre = DIAS_FERIAS - per.gozados - per.marcados; if (livre <= 0) continue;
+      const usa = Math.min(livre, n); n -= usa;
+      if (v.fim < hoje) per.gozados += usa; else per.marcados += usa;
+    }
+  }
+  const completos = periodos.filter((p) => p.completo);
+  const direito = completos.length * DIAS_FERIAS;
+  const gozados = resto.filter((v) => v.fim < hoje).reduce((a, v) => a + v.dias, 0);
+  const marcados = resto.filter((v) => v.fim >= hoje).reduce((a, v) => a + v.dias, 0);
+  const aberto = completos.find((p) => p.gozados + p.marcados < DIAS_FERIAS);
+  const vencidos = completos.filter((p) => p.limite < hoje && p.gozados < DIAS_FERIAS);
+  return { periodos, direito, gozados, marcados, saldo: direito - gozados - marcados, vence: aberto ? aberto.limite : null, vencidos, emCurso: periodos.find((p) => !p.completo) || null, lista: resto };
+}
+// conferências de um período de férias (CLT art. 134)
+export function avisosFerias(v, todas) {
+  const out = [], dias = diasEntre(v.ini, v.fim);
+  if (v.fim < v.ini) out.push('fim antes do início');
+  if (dias < 5) out.push('cada período precisa ter pelo menos 5 dias');
+  const d = dow(v.ini); if (d === 5 || d === 6) out.push('não pode começar nos 2 dias antes do descanso semanal (sexta ou sábado)');
+  if ((todas || []).length > 1 && !(todas || []).some((x) => diasEntre(x.ini, x.fim) >= 14)) out.push('quando dividir, um dos períodos precisa ter pelo menos 14 dias');
   return out;
 }

@@ -380,3 +380,8 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .calc-deb { display: block; font-size: .7rem; color: var(--suave); margin-top: .15rem; }
 .extra-cel { display: flex; flex-wrap: wrap; gap: .2rem; align-items: center; min-width: 9rem; } .extra-cel small { flex-basis: 100%; font-size: .68rem; color: var(--suave); white-space: normal; }
 .insal-cel { gap: .3rem; } .pct-in { width: 3.4rem; padding: .25rem .3rem; border: 1px solid var(--borda); border-radius: 6px; text-align: right; }
+.fer-linha { border-top: 1px solid var(--borda); padding: .5rem 0; }
+.fer-datas { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.fer-cob { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-end; margin-top: .3rem; }
+.fer-cob label { flex: 1 1 7rem; font-size: .75rem; }
+.tag-cob { display: block; font-size: .66rem; color: #7a4d00; background: #fff1cc; border-radius: 4px; padding: 0 .25rem; margin-top: .1rem; white-space: nowrap; }

@@ -1,3 +1,4 @@
+import * as E from './escala.js';
 // Regras do Programa de Premiação da Lavagem (Regulamento, Cláusulas 1, 3 e 4)
 // e cálculos do mês. Funções puras: não acessam banco nem tela.
 
@@ -68,19 +69,26 @@ export function proximaFaixa(contados, iso, cfg) {
 export const regraNova = (iso, cfg) => iso >= (cfg.vigencia || '9999-12-31');
 
 // Quem estava presente no dia (registro explícito ou padrão)
-export function presencaDia(dia, iso, funcs, equipeMes) {
+export function presencaDia(dia, iso, funcs, equipeMes, cfg) {
   if (dia && dia.presenca && Object.keys(dia.presenca).length) return dia.presenca;
   const p = {};
   if (!dia || ehDomingo(iso)) return p; // sem lançamento no dia = sem presença presumida
-  if (ehSabado(iso)) {
-    if (dia && dia.escalaSab) p[dia.escalaSab] = 'T';
+  const emFerias = (f) => (f.ferias || []).some((v) => v.ini && v.fim && iso >= v.ini && iso <= v.fim);
+  // escala 5x2 (a partir do início dela): quem está escalado no dia; férias = ausência justificada
+  const esc = cfg && cfg.escala;
+  if (esc && iso >= (esc.desde || E.DESDE_PADRAO) && !(ehSabado(iso) && dia.escalaSab)) {
+    const ativos = funcs.filter((f) => ativoEm(f, iso)), ctx = { ...esc, pessoas: ativos.map(E.pessoaDe) };
+    for (const pe of ctx.pessoas) { const r = E.diaDe(pe, iso, ctx); if (r.t) p[pe.id] = 'T'; else if (r.motivo === 'férias') p[pe.id] = 'J'; }
     return p;
   }
-  if (equipeMes && equipeMes.length) { for (const id of equipeMes) p[id] = 'T'; return p; }
-  for (const f of funcs) if (ativoEm(f, iso)) p[f.id] = 'T';
+  if (ehSabado(iso)) {
+    if (dia && dia.escalaSab) p[dia.escalaSab] = emFerias(funcs.find((f) => f.id === dia.escalaSab) || {}) ? 'J' : 'T';
+    return p;
+  }
+  if (equipeMes && equipeMes.length) { for (const id of equipeMes) p[id] = emFerias(funcs.find((f) => f.id === id) || {}) ? 'J' : 'T'; return p; }
+  for (const f of funcs) if (ativoEm(f, iso)) p[f.id] = emFerias(f) ? 'J' : 'T';
   return p;
 }
-
 export function ativoEm(f, iso) {
   if (f.admissao && iso < f.admissao) return false;
   if (f.desligamento && iso > f.desligamento) return false;
@@ -141,7 +149,7 @@ export function apuraMes(mk, mes, cfg, funcs) {
     const iso = `${mk}-${pad(d)}`;
     const dia = dias[pad(d)];
     const p = premioDia(dia, iso, cfg);
-    const pres = presencaDia(dia, iso, funcs, equipeMes);
+    const pres = presencaDia(dia, iso, funcs, equipeMes, cfg);
     const presentes = Object.entries(pres).filter(([, s]) => s === 'T').map(([id]) => id);
     for (const [id, s] of Object.entries(pres)) {
       if (!porFunc[id]) porFunc[id] = { id, nome: id, T: 0, F: 0, J: 0, premioDiario: 0, dias: [] };

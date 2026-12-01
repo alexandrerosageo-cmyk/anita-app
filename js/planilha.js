@@ -32,7 +32,7 @@ export function montarPlanilha({ cfg, funcs, frota, meses }) {
     for (const l of ap.lista) {
       if (!l.dia) continue;
       const d = l.dia;
-      const pres = C.presencaDia(d, l.iso, funcs, equipeMes);
+      const pres = C.presencaDia(d, l.iso, funcs, equipeMes, cfg);
       const presentes = Object.entries(pres).filter(([, s]) => s === 'T').map(([id]) => nomeFunc(id)).join(', ');
       const faltas = Object.entries(pres).filter(([, s]) => s === 'F' || s === 'J').map(([id, s]) => `${nomeFunc(id)} (${s})`).join(', ');
       caixa.push([l.iso, SEM[C.diaSemana(l.iso)], ...campos.map((c) => (d.pg || {})[c.k] || null), l.receita, l.pagas, l.cort, l.sulgas, l.retornos, l.valorPagas, l.base, l.regra === 'nova' ? l.faixa.pct : null, l.porPessoa || null, presentes, faltas, d.obs || '']);

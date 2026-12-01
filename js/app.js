@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.26.3';
+const VERSAO = '2.27.0';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -318,6 +318,7 @@ async function rotear() {
     else if (rota === 'equipe') await telaEquipe(a || mkDe(hojeISO()));
     else if (rota === 'demo') await telaDemo(a, b);
     else if (rota === 'cct') await telaCCT();
+    else if (rota === 'ferias') await telaFerias();
     else if (rota === 'ponto') await telaPontoEquipe(a || mkDe(hojeISO()));
     else if (rota === 'escala') await telaEscala(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'sulgas') { if (a) await telaSulgas(a); else await telaSulgasAberto(); }
@@ -337,7 +338,7 @@ function moldura(corpo, titulo) {
   const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás']];
   return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
   <main>${corpo}</main>
-  <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
+  <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 }
 
 // ---------- TELA: dia ----------
@@ -354,7 +355,7 @@ async function telaDia(iso) {
   const prox = nova ? C.proximaFaixa(p.contados, iso, S.cfg) : null;
   // formulário de totais só para dias da planilha que já têm lavagens contadas; o resto lança carro a carro
   const legadoAgregado = !!(dia.pagas || dia.valor || dia.cort || dia.sulgas);
-  const pres = C.presencaDia(M.dias[dd] || (C.ehSabado(iso) ? null : {}), iso, S.funcs, (M.folhaLegado || []).map((e) => e.id));
+  const pres = C.presencaDia(M.dias[dd] || (C.ehSabado(iso) ? null : {}), iso, S.funcs, (M.folhaLegado || []).map((e) => e.id), S.cfg);
   const funcs = funcsAtivos(iso);
   for (const id of Object.keys(pres)) if (!funcs.find((f) => f.id === id)) { const f = S.funcs.find((x) => x.id === id); if (f) funcs.push(f); }
   const lav = Array.isArray(dia.lav) ? dia.lav : [];
@@ -624,7 +625,7 @@ function diaAtual(criar = true) {
   return M.dias[dd];
 }
 function fixarPresenca(dia) {
-  if (!dia.presenca || !Object.keys(dia.presenca).length) dia.presenca = { ...C.presencaDia(C.ehSabado(S.ctxDia.iso) ? dia : (dia || {}), S.ctxDia.iso, S.funcs, (S.meses[S.ctxDia.mk].folhaLegado || []).map((e) => e.id)) };
+  if (!dia.presenca || !Object.keys(dia.presenca).length) dia.presenca = { ...C.presencaDia(C.ehSabado(S.ctxDia.iso) ? dia : (dia || {}), S.ctxDia.iso, S.funcs, (S.meses[S.ctxDia.mk].folhaLegado || []).map((e) => e.id), S.cfg) };
 }
 function addLav(item) {
   const dia = diaAtual();
@@ -885,6 +886,7 @@ async function telaEquipe(mk) {
 
   const corpo = `
   <a class="btn link" href="#/escala">📅 Escala 5x2 e sábados</a>
+  <a class="btn link" href="#/ferias">🏖️ Férias</a>
   <a class="btn link" href="#/ponto">🕒 Ponto e acesso da equipe</a>
   <a class="btn link" href="#/cct">⚖️ Comparativo hoje × regra nova (CCT)</a>
   <div class="navdata"><a class="btn ic" href="#/equipe/${somaMes(mk, -1)}">‹</a><b class="titmes">${nomeMes(mk)}</b><a class="btn ic" href="#/equipe/${somaMes(mk, 1)}">›</a></div>
@@ -1106,7 +1108,8 @@ async function telaPontoEquipe(mk) {
       const iso = `${mk}-${C.pad(d)}`, dd = porData[iso] || { dia: iso, por: {}, marcas: [], minutos: 0 };
       if (!P.expediente(h, iso) && !dd.marcas.length) continue;
       const s = P.saldoDia(dd, h), ex = extraDoDia(M, f.id, iso), pagoMin = minPagos(M, f.id, iso, s.saldo);
-      linhas.push({ iso, dd, ...s, pago: !!ex, pagoMin, pagoValor: ex ? Number(ex.valor) || 0 : 0 });
+      const ctxE = ctxEscala(), rd = E.diaDe(ctxE.pessoas.find((x) => x.id === f.id) || E.pessoaDe(f), iso, ctxE);
+      linhas.push({ iso, dd, ...s, pago: !!ex, pagoMin, pagoValor: ex ? Number(ex.valor) || 0 : 0, cobre: rd.motivo === 'cobre férias' ? rd : null, ferias: rd.motivo === 'férias' });
     }
     const trab = linhas.reduce((a, l) => a + l.trab, 0), prev = linhas.reduce((a, l) => a + l.previsto, 0);
     const nSemAlm = linhas.filter((l) => l.semAlmoco).length, nInc = linhas.filter((l) => l.incompleto).length;
@@ -1119,7 +1122,7 @@ async function telaPontoEquipe(mk) {
         <div class="kpi"><small>Pago como extra</small><b>${brl(pagoR)}</b></div></div>
       ${nSemAlm || nInc ? `<p class="mini alerta">⚠ ${nSemAlm ? `${nSemAlm} dia${nSemAlm > 1 ? 's' : ''} sem marcar o almoço (o intervalo previsto foi descontado do banco)` : ''}${nSemAlm && nInc ? ' · ' : ''}${nInc ? `${nInc} dia${nInc > 1 ? 's' : ''} com marcação incompleta` : ''}. Linhas em amarelo: confira e corrija se for o caso.</p>` : ''}
       ${linhas.length ? `<div class="rola"><table class="tab ponto-tab"><thead><tr><th>Dia</th><th>Entr.</th><th>Alm.</th><th>Volta</th><th>Saída</th><th class="r">Trab.</th><th class="r">Saldo</th><th>Extra</th></tr></thead><tbody>
-      ${linhas.map((l) => `<tr class="${l.pago ? 'pago' : ''} ${l.semAlmoco || l.incompleto ? 'pt-falta' : ''}"><td>${l.iso.slice(8)}/${l.iso.slice(5, 7)}<small>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(l.iso + 'T12:00').getDay()]}</small></td>${P.TIPOS.map(([k]) => `<td>${cel(l, k)}</td>`).join('')}
+      ${linhas.map((l) => `<tr class="${l.pago ? 'pago' : ''} ${l.semAlmoco || l.incompleto ? 'pt-falta' : ''}"><td>${l.iso.slice(8)}/${l.iso.slice(5, 7)}<small>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(l.iso + 'T12:00').getDay()]}</small>${l.cobre ? `<small class="tag-cob">cobre férias de ${esc(((S.funcs.find((x) => x.id === l.cobre.de) || {}).nome || '').split(' ')[0])} · ${l.cobre.forma === 'extra' ? 'pagar extra' : l.cobre.forma === 'nenhuma' ? 'sem extra' : 'banco'}</small>` : ''}${l.ferias ? '<small class="tag-cob">férias</small>' : ''}</td>${P.TIPOS.map(([k]) => `<td>${cel(l, k)}</td>`).join('')}
         <td class="r">${P.fmtHoras(l.trab)}${l.semAlmoco ? `<small class="alerta">sem almoço: −${l.almocoPrevisto} min</small>` : l.incompleto ? '<small class="alerta">marcação incompleta</small>' : ''}</td><td class="r ${l.saldo > 0 ? 'pos' : l.saldo < 0 ? 'neg' : ''}">${l.dd.marcas.length ? P.fmtSaldo(l.saldo) : '—'}</td>
         <td>${l.saldo > 0 || l.pago ? `<div class="extra-cel"><input class="hora-in" inputmode="numeric" data-pextra="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}" value="${l.pagoMin ? P.minParaHora(l.pagoMin) : ''}" placeholder="0:00" title="horas a pagar (até ${P.fmtHoras(Math.max(0, l.saldo))})"><button class="btn link mini" data-act="extraTudo" data-f="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}">tudo</button>
           <small>${l.pagoMin ? `paga ${P.fmtHoras(l.pagoMin)} = ${brl(l.pagoValor)}${l.saldo - l.pagoMin > 0 ? ` · banco ${P.fmtHoras(l.saldo - l.pagoMin)}` : ''}` : `tudo no banco · pagar tudo: ${brl(P.valorExtra(Math.max(0, l.saldo), f.salario))}`}</small></div>` : ''}</td></tr>`).join('')}
@@ -1399,6 +1402,62 @@ async function telaEscala(mk) {
   S.ctxEscala = mk;
 }
 
+// ---------- TELA: férias (#/ferias) ----------
+const FORMAS_COB = [['banco', 'Banco de horas'], ['extra', 'Hora extra'], ['nenhuma', 'Sem cobertura']];
+async function telaFerias() {
+  const hoje = hojeISO(), funcs = S.funcs.filter((f) => f.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome));
+  const nome = (id) => ((S.funcs.find((x) => x.id === id) || {}).nome || '—').split(' ')[0];
+  const todas = funcs.flatMap((f) => (f.ferias || []).filter((v) => v.ini && v.fim).map((v) => ({ f, v })));
+  const proximas = todas.filter(({ v }) => v.fim >= hoje).sort((a, b) => (a.v.ini < b.v.ini ? -1 : 1));
+  const sobrepoe = (a, b) => a.v.ini <= b.v.fim && b.v.ini <= a.v.fim;
+  const conflitos = [];
+  for (let i = 0; i < todas.length; i++) for (let j = i + 1; j < todas.length; j++) { const a = todas[i], b = todas[j]; if (a.f.id !== b.f.id && (a.f.funcao || 'lavador') === (b.f.funcao || 'lavador') && sobrepoe(a, b) && a.v.fim >= hoje) conflitos.push(`${a.f.nome.split(' ')[0]} e ${b.f.nome.split(' ')[0]} (mesma função) de férias juntos entre ${dataBR(a.v.ini > b.v.ini ? a.v.ini : b.v.ini).slice(0, 5)} e ${dataBR(a.v.fim < b.v.fim ? a.v.fim : b.v.fim).slice(0, 5)}`); }
+  const cards = funcs.map((f) => {
+    const sf = E.saldoFerias(f, hoje), lista = [...(f.ferias || [])].sort((a, b) => ((a.ini || '') < (b.ini || '') ? 1 : -1));
+    const outros = funcs.filter((o) => o.id !== f.id);
+    const linha = (v) => {
+      const dias = v.ini && v.fim ? E.diasEntre(v.ini, v.fim) : 0, av = v.ini && v.fim ? E.avisosFerias(v, (f.ferias || []).filter((x) => x.periodo && x.periodo === v.periodo)) : [];
+      const st = !v.ini ? '' : v.fim < hoje ? '<span class="tag">tirada</span>' : v.ini <= hoje ? '<span class="tag n3">em andamento</span>' : '<span class="tag n2">marcada</span>';
+      return `<div class="fer-linha">
+        <div class="fer-datas"><input type="date" class="hora-in" style="width:8.6rem" data-fer="${f.id}" data-id="${v.id}" data-k="ini" value="${v.ini || ''}"> a <input type="date" class="hora-in" style="width:8.6rem" data-fer="${f.id}" data-id="${v.id}" data-k="fim" value="${v.fim || ''}"> <b>${dias ? `${dias} dias` : ''}</b> ${st}</div>
+        <div class="fer-cob"><label>Quem cobre<select data-fer="${f.id}" data-id="${v.id}" data-k="cobre"><option value="">ninguém</option>${outros.map((o) => `<option value="${o.id}" ${v.cobre === o.id ? 'selected' : ''}>${esc(o.nome.split(' ')[0])}</option>`).join('')}</select></label>
+        <label>Horas de quem cobre<select data-fer="${f.id}" data-id="${v.id}" data-k="forma">${FORMAS_COB.map(([k, t]) => `<option value="${k}" ${(v.forma || 'banco') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Obs.<input data-fer="${f.id}" data-id="${v.id}" data-k="obs" value="${esc(v.obs || '')}" placeholder="ex.: abono, 13º, pagamento até…"></label>
+        <button class="x" data-act="ferDel" data-f="${f.id}" data-id="${v.id}" title="apagar">✕</button></div>
+        ${av.length ? `<small class="neg">⚠ ${av.join(' · ')}</small>` : ''}
+      </div>`;
+    };
+    return `<section class="card" id="fer-${f.id}"><h3>${esc(f.nome)} <small>${f.admissao ? `admissão ${dataBR(f.admissao)}` : '<span class="neg">sem data de admissão no cadastro</span>'}</small></h3>
+      ${f.admissao ? `<div class="kpis"><div class="kpi"><small>Direito adquirido</small><b>${sf.direito} dias</b><small>${sf.periodos.filter((p) => p.completo).length} período(s) completo(s)</small></div>
+        <div class="kpi"><small>Tirados / marcados</small><b>${sf.gozados} / ${sf.marcados}</b><small>dias</small></div>
+        <div class="kpi"><small>Saldo</small><b class="${sf.saldo > 0 ? 'alerta' : ''}">${sf.saldo} dias</b>${sf.vence ? `<small>tirar até ${dataBR(sf.vence)}</small>` : ''}</div></div>
+        ${sf.vencidos.length ? `<p class="mini neg">⚠ Período aquisitivo ${sf.vencidos.map((p) => `${dataBR(p.ini).slice(0, 5)}/${p.ini.slice(2, 4)}–${dataBR(p.fim).slice(0, 5)}/${p.fim.slice(2, 4)}`).join(', ')} passou do prazo sem as férias completas: pela CLT (art. 137) as férias fora do prazo são pagas em dobro. Confirme com o contador.</p>` : ''}
+        ${sf.emCurso ? `<p class="mini">Período aquisitivo atual: ${dataBR(sf.emCurso.ini)} a ${dataBR(sf.emCurso.fim)} (dá direito a mais 30 dias a partir de ${dataBR(E.addDias(sf.emCurso.fim, 1))}).</p>` : ''}` : '<p class="mini">Preencha a data de admissão na ficha (Equipe) para o app calcular o direito e o prazo.</p>'}
+      ${lista.map(linha).join('') || '<p class="mini">Nenhuma férias registrada.</p>'}
+      <form class="fFerias linha" data-f="${f.id}"><input type="date" name="ini" required title="início"><input type="date" name="fim" required title="fim"><select name="cobre"><option value="">quem cobre</option>${outros.map((o) => `<option value="${o.id}">${esc(o.nome.split(' ')[0])}</option>`).join('')}</select><select name="forma">${FORMAS_COB.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select><button class="btn">+ Lançar férias</button></form>
+    </section>`;
+  }).join('');
+  const corpo = `
+  <p><a href="#/equipe" class="btn link">‹ Equipe</a></p>
+  <section class="card"><h3>🏖️ Férias da equipe <small>30 dias a cada 12 meses de trabalho</small></h3>
+    ${proximas.length ? `<div class="rola"><table class="tab"><thead><tr><th>Quem</th><th>Período</th><th>Dias</th><th>Cobre</th></tr></thead><tbody>
+    ${proximas.map(({ f, v }) => `<tr><td><b>${esc(f.nome.split(' ')[0])}</b></td><td>${dataBR(v.ini).slice(0, 5)} a ${dataBR(v.fim).slice(0, 5)}/${v.fim.slice(2, 4)}</td><td>${E.diasEntre(v.ini, v.fim)}</td><td>${v.cobre ? `${esc(nome(v.cobre))} <small>${(FORMAS_COB.find(([k]) => k === (v.forma || 'banco')) || [])[1] || ''}</small>` : '—'}</td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="mini">Nenhuma férias marcada daqui para frente.</p>'}
+    ${conflitos.length ? `<p class="mini neg">⚠ ${conflitos.join(' · ')}</p>` : ''}
+    <p class="mini">Durante as férias o funcionário sai da escala e do ponto e conta como ausência justificada na premiação (não perde o bônus por presença). Quem cobre faz o horário de cobertura da ficha (ou o normal) e aparece na escala e no ponto como "cobre férias"; as horas a mais dele vão para o banco ou são pagas como extra, conforme escolhido aqui (confirme os dias pagos na tela de Ponto).</p>
+    <p class="mini">Regras da CLT: até 3 períodos, um com pelo menos 14 dias e os outros com pelo menos 5; não começar nos 2 dias antes do descanso semanal; avisar com 30 dias e pagar (com 1/3) até 2 dias antes do início.</p>
+  </section>
+  ${cards}`;
+  $app.innerHTML = moldura(corpo, 'Férias');
+  document.querySelectorAll('.fFerias').forEach((fm) => fm.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(fm), f = S.funcs.find((x) => x.id === fm.dataset.f), ini = fd.get('ini'), fim = fd.get('fim');
+    if (fim < ini) return toast('O fim é antes do início', true);
+    f.ferias = [...(f.ferias || []), { id: 'v' + Date.now().toString(36), ini, fim, cobre: fd.get('cobre') || '', forma: fd.get('forma') || 'banco', obs: '' }];
+    await salvarFunc(f); agendarPortal(); toast(`Férias lançadas: ${E.diasEntre(ini, fim)} dias`); telaFerias();
+  });
+}
+
 // ---------- TELA: comparativo CCT (hoje x regra nova) ----------
 async function mediasCCT(p) {
   const atual = mkDe(hojeISO()), out = [];
@@ -1514,7 +1573,7 @@ async function telaDemo(mk, id) {
   const f = S.funcs.find((x) => x.id === id) || { nome: id };
   if (!pf) { $app.innerHTML = moldura('<div class="card">Sem dados.</div>'); return; }
   const presMap = {};
-  ap.lista.forEach((l) => { presMap[l.iso] = C.presencaDia(l.dia, l.iso, S.funcs, (M.folhaLegado || []).map((e) => e.id))[id]; });
+  ap.lista.forEach((l) => { presMap[l.iso] = C.presencaDia(l.dia, l.iso, S.funcs, (M.folhaLegado || []).map((e) => e.id), S.cfg)[id]; });
   const fm = ap.faixaMes;
   const corpo = `
   <div class="naoimprime linha"><a class="btn" href="#/equipe/${mk}">‹ Equipe</a><button class="btn" data-act="imprimir">Imprimir / PDF</button></div>
@@ -2127,6 +2186,7 @@ $app.addEventListener('click', async (ev) => {
     }
     case 'removerSocio': if (confirm(`Remover o acesso de ${el.dataset.email}?`)) { await S.store.del('socios', el.dataset.email); toast('Acesso removido'); montarSocios(); } break;
     case 'extraTudo': await definirExtra(el.dataset.f, el.dataset.dia, Number(el.dataset.max) || 0); break;
+    case 'ferDel': if (confirm('Apagar estas férias?')) { const f = S.funcs.find((x) => x.id === el.dataset.f); f.ferias = (f.ferias || []).filter((v) => v.id !== el.dataset.id); await salvarFunc(f); agendarPortal(); telaFerias(); } break;
     case 'escSemana': S.semEsc = el.dataset.d; telaEscala(S.ctxEscala); break;
     case 'escGerar': {
       const marcados = [...document.querySelectorAll('.esc-rod:checked')].map((x) => x.value), ano = el.dataset.ano, ce = cfgEscala();
@@ -2433,6 +2493,11 @@ $app.addEventListener('change', async (ev) => {
   }
   if (el.dataset.escDesde) { const ce = cfgEscala(); ce.desde = el.value || E.DESDE_PADRAO; S.cfg.escala = ce; await salvarCfg(); agendarPortal(); toast('Salvo'); telaEscala(S.ctxEscala); return; }
   if (el.dataset.socioEdita) { const id = el.dataset.socioEdita, x = await S.store.get('socios', id); await S.store.set('socios', id, { ...(x || {}), podeEditar: el.checked }); toast(el.checked ? 'Edição liberada' : 'Agora só visualização'); return; }
+  if (el.dataset.fer) {
+    const f = S.funcs.find((x) => x.id === el.dataset.fer), v = (f.ferias || []).find((x) => x.id === el.dataset.id);
+    if (v) { v[el.dataset.k] = el.value; if (v.ini && v.fim && v.fim < v.ini) { toast('O fim é antes do início', true); return; } await salvarFunc(f); agendarPortal(); status('Salvo ✓'); redesenhar(() => telaFerias()); }
+    return;
+  }
   if (el.dataset.pontoCfg) {
     const k = el.dataset.pontoCfg, loc = await localTrabalho(), v = num(el.value);
     loc[k] = k === 'raio' ? Math.max(30, v || 150) : Math.max(0, v); await S.store.set('config', 'local', loc); toast('Salvo'); return;
