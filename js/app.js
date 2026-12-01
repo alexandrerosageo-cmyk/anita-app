@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.30.0';
+const VERSAO = '2.31.0';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -197,7 +197,7 @@ function telaSemAcessoFunc() {
 }
 
 // ---------- sócio com acesso de visualização ----------
-const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar']);
+const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos']);
 async function verificarSocio() {
   const so = await S.store.perfilSocio();
   S.socio = so || null;
@@ -319,6 +319,7 @@ async function rotear() {
     else if (rota === 'demo') await telaDemo(a, b);
     else if (rota === 'cct') await telaCCT();
     else if (rota === 'ferias') await telaFerias();
+    else if (rota === 'comunicados') await telaComunicados();
     else if (rota === 'ponto') await telaPontoEquipe(a || mkDe(hojeISO()));
     else if (rota === 'escala') await telaEscala(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'sulgas') { if (a) await telaSulgas(a); else await telaSulgasAberto(); }
@@ -338,7 +339,7 @@ function moldura(corpo, titulo) {
   const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás']];
   return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
   <main>${corpo}</main>
-  <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
+  <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias' || r === 'comunicados') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 }
 
 // ---------- TELA: dia ----------
@@ -894,6 +895,7 @@ async function telaEquipe(mk) {
   const corpo = `
   <a class="btn link" href="#/escala">📅 Escala 5x2 e sábados</a>
   <a class="btn link" href="#/ferias">🏖️ Férias</a>
+  <a class="btn link" href="#/comunicados">📢 Comunicados para a equipe</a>
   <a class="btn link" href="#/ponto">🕒 Ponto e acesso da equipe</a>
   <a class="btn link" href="#/cct">⚖️ Comparativo hoje × regra nova (CCT)</a>
   <div class="navdata"><a class="btn ic" href="#/equipe/${somaMes(mk, -1)}">‹</a><b class="titmes">${nomeMes(mk)}</b><a class="btn ic" href="#/equipe/${somaMes(mk, 1)}">›</a></div>
@@ -981,6 +983,18 @@ service cloud.firestore {
     match /portal/{fid} {
       allow read: if funcionario(fid);
     }
+    // comunicados (PDFs): só os publicados e endereçados ao funcionário
+    function veComunicado(d) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
+        && d.publicado == true && (d.todos == true || acesso().funcId in d.para);
+    }
+    match /comunicados/{id} {
+      allow read: if veComunicado(resource.data);
+    }
+    match /comunicadosArq/{id} {
+      allow read: if veComunicado(resource.data);
+    }
     match /ponto/{fid}/marcas/{m} {
       allow read: if funcionario(fid);
       // só marca o horário de agora (do servidor), não edita nem apaga
@@ -1054,12 +1068,14 @@ async function publicarPortais(silencioso) {
     const M = i === 1 ? dados[mk].M : await mes(mk).catch(() => null);
     if (M && M.pagamentoPdf) pagos.push({ mk, pp: M.pagamentoPdf });
   }
+  const coms = (await S.store.list('comunicados').catch(() => [])).filter((c) => c.publicado).sort((a, b) => (a.criado < b.criado ? 1 : -1));
   let n = 0;
   for (const fid of new Set(S.acessos.map((a) => a.funcId))) {
     const f = S.funcs.find((x) => x.id === fid); if (!f) continue;
     const doc = { nome: f.nome, horario: horarioEfetivo(f, E.addDias(hojeISO(), -35), E.addDias(hojeISO(), 70)), escala: escalaParaFunc(f), atualizado: new Date().toISOString(), meses: {} };
     for (const mk of meses) doc.meses[mk] = { ...valoresFunc(f, mk, dados[mk].M, dados[mk].ap, dados[mk].Mp), banco: await bancoHoras(f, mk) };
     doc.pagamentos = pagos.filter((x) => x.pp.linhas && x.pp.linhas[fid]).map((x) => ({ mk: x.mk, diaPg: x.pp.diaPg, mkVt: x.pp.mkVt, gerado: x.pp.gerado, ...x.pp.linhas[fid] }));
+    doc.comunicados = coms.filter((c) => c.todos || (c.para || []).includes(fid)).map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao || '', criado: c.criado, partes: c.partes, nomeArq: c.nomeArq }));
     await S.store.set('portal', fid, doc); n++;
   }
   if (!silencioso) toast(`Valores atualizados no app de ${n} funcionário${n === 1 ? '' : 's'}`);
@@ -1272,7 +1288,11 @@ async function telaFuncionario(msg) {
       <div class="sab-lista">${l.map((x) => `<div class="${x.eu ? 'eu' : ''} ${x.fechado ? 'fech' : ''}"><b>${dataBR(x.sab).slice(0, 5)}</b><span>${x.fechado ? 'não abrimos' : x.nomes.length ? esc(x.nomes.join(', ')) : 'a definir'}</span></div>`).join('')}</div>`).join('')
       + (es.folgas && es.folgas.length ? `<p class="mini">Suas folgas pelo sábado trabalhado: <b>${es.folgas.map((d) => `${nomeDia(d)} ${dataBR(d).slice(0, 5)}`).join(', ')}</b>.</p>` : (hoje < es.desde ? `<p class="mini">A escala 5x2, com folga depois do sábado trabalhado, começa em ${dataBR(es.desde)}.</p>` : ''))
     : '';
-  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></span></div><span class="topo-dir"><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
+  const coms = (portal && portal.comunicados) || [];
+  let lidos = new Set(); try { lidos = new Set(JSON.parse(localStorage.getItem('anita.comLidos') || '[]')); } catch (e) { /* sem armazenamento */ }
+  const naoLidos = coms.filter((c) => !lidos.has(c.id)).length;
+  const blocoComs = `<section class="card com-func" id="comunicados"><h3>📢 Comunicados</h3>${coms.length ? coms.map((c) => `<button class="com-linha ${lidos.has(c.id) ? '' : 'novo'}" data-act="comAbrirFunc" data-id="${c.id}" data-partes="${c.partes}" data-arq="${esc(c.nomeArq || '')}"><span><b>${esc(c.titulo)}</b>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>${dataBR(c.criado.slice(0, 10))}${lidos.has(c.id) ? '' : ' · <em>novo</em>'}</small></span><i>📄</i></button>`).join('') : '<p class="mini">Nenhum comunicado no momento.</p>'}</section>`;
+  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></span></div><span class="topo-dir"><a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
   <main class="func-app">
     <section class="card">
       ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}${msg ? `<p class="${msg.erro ? 'erro' : 'ok'}">${esc(msg.txt)}</p>` : ''}
@@ -1285,6 +1305,7 @@ async function telaFuncionario(msg) {
     })()}
     <section class="card">${comissao}</section>
     ${blocoAmanha || blocoEscala ? `<section class="card"><h3>Minha escala</h3>${blocoAmanha}${blocoEscala}</section>` : ''}
+    ${blocoComs}
     ${pagamentos.length ? `<section class="card hist-pg"><h3>🧾 Meus pagamentos</h3>${pagamentos.map((pg) => `<details><summary><span>${dataBR(pg.diaPg)} · Premiação de ${nomeMes(pg.mk).split(' ')[0]}</span><b>${brl(pg.total)}</b></summary>${tabPagto(pg)}</details>`).join('')}<p class="mini">Toque em uma linha para ver os detalhes.</p></section>` : ''}
     <details class="mini senha"><summary>Trocar minha senha</summary>
       <form id="fSenha" class="linha"><input type="password" name="senha" minlength="6" required autocomplete="new-password" placeholder="nova senha (6+)"><button class="btn">Trocar</button></form>
@@ -1442,6 +1463,87 @@ async function telaEscala(mk) {
   S.ctxEscala = mk;
 }
 
+// ---------- TELA: comunicados (#/comunicados) ----------
+const PARTE_COM = 700000; // caracteres base64 por documento (limite do Firestore é 1 MB)
+async function telaComunicados() {
+  const funcs = S.funcs.filter((f) => f.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome));
+  const lista = (await S.store.list('comunicados').catch(() => [])).sort((a, b) => (a.criado < b.criado ? 1 : -1));
+  const nome = (id) => ((S.funcs.find((x) => x.id === id) || {}).nome || '?').split(' ')[0];
+  const destinos = (c, pref) => `<label class="chk"><input type="checkbox" name="todos" ${!c || c.todos ? 'checked' : ''} data-act="comTodos"> <b>Todos</b></label>
+    ${funcs.map((f) => `<label class="chk"><input type="checkbox" name="para" value="${f.id}" ${c && !c.todos && (c.para || []).includes(f.id) ? 'checked' : ''} ${!c || c.todos ? 'disabled' : ''}> ${esc(f.nome.split(' ')[0])}</label>`).join('')}`;
+  const kb = (n) => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.round(n / 1e3) + ' KB';
+  const cards = lista.map((c) => `<details class="card com-item ${c.publicado ? '' : 'oculto'}">
+      <summary><span>${c.publicado ? '🟢' : '⚪'} <b>${esc(c.titulo)}</b></span><small>${dataBR(c.criado.slice(0, 10))} · ${c.publicado ? (c.todos ? 'todos' : (c.para || []).map(nome).join(', ') || 'ninguém') : 'oculto'}</small></summary>
+      <form class="fComEdit" data-id="${c.id}">
+        <label>Título <input name="titulo" value="${esc(c.titulo)}" required></label>
+        <label>Descrição (opcional) <input name="descricao" value="${esc(c.descricao || '')}"></label>
+        <p class="mini">Arquivo: ${esc(c.nomeArq || '')} (${kb(c.tamanho || 0)})</p>
+        <label class="chk"><input type="checkbox" name="publicado" ${c.publicado ? 'checked' : ''}> <b>Visível no app dos funcionários</b></label>
+        <fieldset class="destinos"><legend>Para quem</legend>${destinos(c)}</fieldset>
+        <div class="linha"><button class="btn">Salvar</button><button type="button" class="btn link" data-act="comAbrir" data-id="${c.id}">Abrir PDF</button><button type="button" class="btn link perigo" data-act="comExcluir" data-id="${c.id}">Excluir</button></div>
+      </form></details>`).join('');
+  const corpo = `<a class="btn link" href="#/equipe">‹ Equipe</a>
+  <section class="card"><h3>📢 Novo comunicado</h3>
+    <form id="fComNovo">
+      <label>Título <input name="titulo" required placeholder="ex.: Premiação da Lavagem"></label>
+      <label>Descrição (opcional) <input name="descricao" placeholder="uma linha explicando o que é"></label>
+      <label>Arquivo PDF <input type="file" name="arq" accept="application/pdf,.pdf" required></label>
+      <label class="chk"><input type="checkbox" name="publicado" checked> <b>Visível no app dos funcionários</b></label>
+      <fieldset class="destinos"><legend>Para quem</legend>${destinos(null)}</fieldset>
+      <button class="btn">Enviar comunicado</button>
+    </form>
+    <p class="mini">Os funcionários veem os comunicados no ícone 📢 do app do ponto. Desmarque "Visível" para esconder sem apagar.</p>
+  </section>
+  <h3>Comunicados (${lista.length})</h3>${cards || '<p class="mini">Nenhum comunicado ainda.</p>'}`;
+  $app.innerHTML = moldura(corpo, 'Comunicados');
+  const ler = (fm) => {
+    const fd = new FormData(fm), todos = fd.get('todos') === 'on', para = todos ? [] : fd.getAll('para');
+    return { titulo: String(fd.get('titulo') || '').trim(), descricao: String(fd.get('descricao') || '').trim(), publicado: fd.get('publicado') === 'on', todos, para };
+  };
+  const novo = document.getElementById('fComNovo');
+  novo.onsubmit = async (ev) => {
+    ev.preventDefault(); if (S.leitura) return toast('Seu acesso é só de visualização', true);
+    const d = ler(novo), arq = novo.arq.files[0];
+    if (!arq) return toast('Escolha o PDF', true);
+    if (!d.todos && !d.para.length) return toast('Escolha para quem vai o comunicado', true);
+    if (arq.size > 8e6) return toast('PDF grande demais (máx. 8 MB)', true);
+    const btn = novo.querySelector('button'); btn.disabled = true; btn.textContent = 'Enviando…';
+    try {
+      const b64 = await new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = erro; r.readAsDataURL(arq); });
+      const id = 'c' + Date.now().toString(36), partes = Math.ceil(b64.length / PARTE_COM);
+      const acesso = { publicado: d.publicado, todos: d.todos, para: d.para };
+      for (let i = 0; i < partes; i++) await S.store.set('comunicadosArq', `${id}_${i}`, { ...acesso, dados: b64.slice(i * PARTE_COM, (i + 1) * PARTE_COM) });
+      await S.store.set('comunicados', id, { ...d, nomeArq: arq.name, tamanho: arq.size, partes, criado: new Date().toISOString() });
+      agendarPortal(); toast('Comunicado enviado'); telaComunicados();
+    } catch (e) { toast('Não consegui enviar: ' + e.message, true); btn.disabled = false; btn.textContent = 'Enviar comunicado'; }
+  };
+  document.querySelectorAll('.fComEdit').forEach((fm) => fm.onsubmit = async (ev) => {
+    ev.preventDefault(); if (S.leitura) return toast('Seu acesso é só de visualização', true);
+    const d = ler(fm), c = lista.find((x) => x.id === fm.dataset.id);
+    if (!d.todos && !d.para.length && d.publicado) return toast('Escolha para quem vai o comunicado', true);
+    try {
+      for (let i = 0; i < c.partes; i++) { const p = await S.store.get('comunicadosArq', `${c.id}_${i}`); if (p) await S.store.set('comunicadosArq', `${c.id}_${i}`, { ...p, publicado: d.publicado, todos: d.todos, para: d.para }); }
+      const { id, ...resto } = c; await S.store.set('comunicados', c.id, { ...resto, ...d });
+      agendarPortal(); toast('Comunicado salvo'); telaComunicados();
+    } catch (e) { toast('Não consegui salvar: ' + e.message, true); }
+  });
+}
+async function abrirComunicado(id, partes, nomeArq, btn) {
+  const janela = window.open('', '_blank');
+  const txt = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = 'Abrindo…'; }
+  try {
+    let b64 = '';
+    for (let i = 0; i < partes; i++) { const p = await S.store.get('comunicadosArq', `${id}_${i}`); if (!p) throw new Error('arquivo incompleto'); b64 += p.dados; }
+    const bin = atob(b64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    if (janela) janela.location.href = url;
+    else { const a = document.createElement('a'); a.href = url; a.download = nomeArq || 'comunicado.pdf'; document.body.appendChild(a); a.click(); a.remove(); }
+    try { const lidos = new Set(JSON.parse(localStorage.getItem('anita.comLidos') || '[]')); lidos.add(id); localStorage.setItem('anita.comLidos', JSON.stringify([...lidos])); } catch (e) { /* sem armazenamento */ }
+  } catch (e) { if (janela) janela.close(); toast('Não consegui abrir o comunicado: ' + e.message, true); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = txt; } }
+}
 // ---------- TELA: férias (#/ferias) ----------
 const FORMAS_COB = [['banco', 'Banco de horas'], ['extra', 'Hora extra'], ['nenhuma', 'Sem cobertura']];
 async function telaFerias() {
@@ -2255,6 +2357,11 @@ $app.addEventListener('click', async (ev) => {
       S.cfg.escala = ce; await salvarCfg(); agendarPortal(); toast('Rodízio gerado'); telaEscala(S.ctxEscala); break;
     }
     case 'baterPonto': await baterPonto(el.dataset.tipo, el); break;
+    case 'comIr': ev.preventDefault(); document.getElementById('comunicados').scrollIntoView({ behavior: 'smooth' }); break;
+    case 'comAbrirFunc': { await abrirComunicado(el.dataset.id, Number(el.dataset.partes), el.dataset.arq, el); el.classList.remove('novo'); const em = el.querySelector('em'); if (em) em.parentNode.innerHTML = em.parentNode.innerHTML.replace(' · <em>novo</em>', ''); const b = document.querySelector('.com-ic em'); if (b) { const n = Number(b.textContent) - 1; if (n > 0) b.textContent = n; else b.remove(); } break; }
+    case 'comAbrir': { const c = await S.store.get('comunicados', el.dataset.id); if (c) await abrirComunicado(el.dataset.id, c.partes, c.nomeArq, el); break; }
+    case 'comTodos': el.closest('fieldset').querySelectorAll('[name=para]').forEach((x) => { x.disabled = el.checked; if (el.checked) x.checked = false; }); break;
+    case 'comExcluir': { const c = await S.store.get('comunicados', el.dataset.id); if (!c || !confirm(`Excluir o comunicado "${c.titulo}"?`)) break; for (let i = 0; i < (c.partes || 0); i++) await S.store.del('comunicadosArq', `${el.dataset.id}_${i}`); await S.store.del('comunicados', el.dataset.id); agendarPortal(); toast('Comunicado excluído'); telaComunicados(); break; }
     case 'portalMes': S.mkPortal = el.dataset.mk; telaFuncionario(); break;
     case 'sairFunc': await S.store.sair(); location.reload(); break;
     case 'publicarPortal': S.acessos = null; await publicarPortais().catch((e) => toast('Não consegui atualizar: ' + e.message, true)); break;

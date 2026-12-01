@@ -394,3 +394,16 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .hist-pg summary span::before { content: '▸ '; color: #888; }
 .hist-pg details[open] summary span::before { content: '▾ '; }
 .hist-pg details .tab { margin-top: .4rem; }
+.com-ic { position: relative; font-size: 1.5rem; text-decoration: none; margin-left: .6rem; }
+.com-ic em { position: absolute; top: -.3rem; right: -.5rem; background: #d33; color: #fff; font-style: normal; font-size: .7rem; font-weight: 700; border-radius: 99px; min-width: 1.1rem; height: 1.1rem; line-height: 1.1rem; text-align: center; padding: 0 .2rem; }
+.com-func .com-linha { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: .6rem; text-align: left; background: #f6f8fb; border: 1px solid #dde3ea; border-radius: 10px; padding: .65rem .8rem; margin: .4rem 0; font: inherit; color: inherit; cursor: pointer; }
+.com-func .com-linha.novo { border-color: #1d5fa8; background: #eef4fc; }
+.com-func .com-linha small { display: block; color: #666; font-size: .78rem; }
+.com-func .com-linha em { color: #1d5fa8; font-style: normal; font-weight: 700; }
+.com-func .com-linha i { font-style: normal; font-size: 1.4rem; }
+.com-item summary { display: flex; flex-direction: column; cursor: pointer; }
+.com-item.oculto { opacity: .7; }
+.com-item form label, #fComNovo label { display: block; margin: .4rem 0; }
+.com-item form input:not([type=checkbox]), #fComNovo input:not([type=checkbox]) { width: 100%; }
+.destinos { border: 1px solid #dde3ea; border-radius: 8px; margin: .5rem 0; display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
+.destinos label.chk { display: inline-flex !important; gap: .3rem; align-items: center; margin: 0 !important; }
