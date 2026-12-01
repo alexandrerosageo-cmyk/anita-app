@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.29.1';
+const VERSAO = '2.30.0';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1048,13 +1048,18 @@ async function publicarPortais(silencioso) {
     const M = await mes(mk), Mp = await mes(somaMes(mk, 1));
     dados[mk] = { M, Mp, ap: C.apuraMes(mk, M, S.cfg, S.funcs) };
   }
+  // histórico de pagamentos impressos (até 24 meses para trás)
+  const pagos = [];
+  for (let i = 1, mk = somaMes(atual, -1); i <= 24 && mk >= '2026-01'; i++, mk = somaMes(mk, -1)) {
+    const M = i === 1 ? dados[mk].M : await mes(mk).catch(() => null);
+    if (M && M.pagamentoPdf) pagos.push({ mk, pp: M.pagamentoPdf });
+  }
   let n = 0;
   for (const fid of new Set(S.acessos.map((a) => a.funcId))) {
     const f = S.funcs.find((x) => x.id === fid); if (!f) continue;
     const doc = { nome: f.nome, horario: horarioEfetivo(f, E.addDias(hojeISO(), -35), E.addDias(hojeISO(), 70)), escala: escalaParaFunc(f), atualizado: new Date().toISOString(), meses: {} };
     for (const mk of meses) doc.meses[mk] = { ...valoresFunc(f, mk, dados[mk].M, dados[mk].ap, dados[mk].Mp), banco: await bancoHoras(f, mk) };
-    const Mant = dados[meses[0]].M, snap = Mant.pagamentoPdf && Mant.pagamentoPdf.linhas[fid];
-    if (snap) doc.pagamento = { mk: meses[0], diaPg: Mant.pagamentoPdf.diaPg, mkVt: Mant.pagamentoPdf.mkVt, gerado: Mant.pagamentoPdf.gerado, ...snap };
+    doc.pagamentos = pagos.filter((x) => x.pp.linhas && x.pp.linhas[fid]).map((x) => ({ mk: x.mk, diaPg: x.pp.diaPg, mkVt: x.pp.mkVt, gerado: x.pp.gerado, ...x.pp.linhas[fid] }));
     await S.store.set('portal', fid, doc); n++;
   }
   if (!silencioso) toast(`Valores atualizados no app de ${n} funcionário${n === 1 ? '' : 's'}`);
@@ -1197,11 +1202,22 @@ async function iniciarFuncionario(perfil) {
   document.title = 'Meu ponto · Anita';
   await telaFuncionario();
 }
+function tabPagto(pg) {
+  const lin = (t, v, cls = '') => `<tr class="${cls}"><td>${t}</td><td class="r">${v}</td></tr>`;
+  return `<table class="tab"><tbody>
+    ${lin(`Premiação de ${nomeMes(pg.mk).split(' ')[0]}${pg.bonus ? `<small>diária ${brl(pg.diario)} + bônus ${brl(pg.bonus)}</small>` : ''}`, brl(pg.premio))}
+    ${(pg.extras || []).map((e) => lin(`+ ${esc(e.desc)}`, brl(e.valor))).join('')}
+    ${(pg.descontos || []).map((e) => lin(`− ${esc(e.desc)}`, '−' + brl(e.valor))).join('')}
+    ${pg.mkVt ? lin(`VT de ${nomeMes(pg.mkVt).split(' ')[0]}<small>${pg.vtDias} dias × ${brl(pg.vtDia)}</small>`, brl(pg.vt)) : ''}
+    ${lin('<b>Total recebido</b>', `<b>${brl(pg.total)}</b>`, 'tot')}
+  </tbody></table><p class="mini">Pago por PIX. O salário é pago à parte.</p>`;
+}
 async function telaFuncionario(msg) {
   const pf = S.perfil, hoje = hojeISO();
   let marcas = [], portal = null, local = null, erro = '';
   try { marcas = await S.store.listPonto(pf.funcId, hoje, hoje); } catch (e) { erro = ehPermissao(e) ? 'Seu acesso ainda não foi liberado. Avise o Alexandre.' : e.message; }
   try { portal = await S.store.get('portal', pf.funcId); } catch (e) { /* ainda não publicado */ }
+  const pagamentos = ((portal && portal.pagamentos) || []).slice().sort((a, b) => (a.diaPg < b.diaPg ? 1 : -1));
   try { local = await localTrabalho(); } catch (e) { /* sem local */ }
   const d = P.porDia(marcas)[0] || { por: {} }, prox = P.proxima(d.por);
   const h = portal && portal.horario, jan = P.janela(h, hoje, local), agora = Date.now();
@@ -1264,21 +1280,12 @@ async function telaFuncionario(msg) {
       ${aviso ? `<p class="mini">${esc(aviso)}</p>` : '<p class="mini">O ponto só é aceito no estacionamento.</p>'}
     </section>
     ${(() => {
-      const pg = portal && portal.pagamento;
-      if (!pg || hoje < pg.diaPg || hoje > E.addDias(pg.diaPg, 40)) return '';
-      const lin = (t, v, cls = '') => `<tr class="${cls}"><td>${t}</td><td class="r">${v}</td></tr>`;
-      return `<section class="card pagto-func"><h3>💵 Seu pagamento de ${dataBR(pg.diaPg)}</h3>
-        <p class="total-func">${brl(pg.total)}</p>
-        <table class="tab"><tbody>
-        ${lin(`Premiação de ${nomeMes(pg.mk).split(' ')[0]}${pg.bonus ? `<small>diária ${brl(pg.diario)} + bônus ${brl(pg.bonus)}</small>` : ''}`, brl(pg.premio))}
-        ${(pg.extras || []).map((e) => lin(`+ ${esc(e.desc)}`, brl(e.valor))).join('')}
-        ${(pg.descontos || []).map((e) => lin(`− ${esc(e.desc)}`, '−' + brl(e.valor))).join('')}
-        ${lin(`VT de ${nomeMes(pg.mkVt).split(' ')[0]}<small>${pg.vtDias} dias × ${brl(pg.vtDia)}</small>`, brl(pg.vt))}
-        ${lin('<b>Total a receber</b>', `<b>${brl(pg.total)}</b>`, 'tot')}
-        </tbody></table><p class="mini">Pago por PIX. O salário é pago à parte.</p></section>`;
+      const pg = pagamentos.find((x) => x.diaPg === hoje);
+      return pg ? `<section class="card pagto-func"><h3>💵 Seu pagamento de hoje, ${dataBR(pg.diaPg)}</h3><p class="total-func">${brl(pg.total)}</p>${tabPagto(pg)}</section>` : '';
     })()}
     <section class="card">${comissao}</section>
     ${blocoAmanha || blocoEscala ? `<section class="card"><h3>Minha escala</h3>${blocoAmanha}${blocoEscala}</section>` : ''}
+    ${pagamentos.length ? `<section class="card hist-pg"><h3>🧾 Meus pagamentos</h3>${pagamentos.map((pg) => `<details><summary><span>${dataBR(pg.diaPg)} · Premiação de ${nomeMes(pg.mk).split(' ')[0]}</span><b>${brl(pg.total)}</b></summary>${tabPagto(pg)}</details>`).join('')}<p class="mini">Toque em uma linha para ver os detalhes.</p></section>` : ''}
     <details class="mini senha"><summary>Trocar minha senha</summary>
       <form id="fSenha" class="linha"><input type="password" name="senha" minlength="6" required autocomplete="new-password" placeholder="nova senha (6+)"><button class="btn">Trocar</button></form>
     </details>
