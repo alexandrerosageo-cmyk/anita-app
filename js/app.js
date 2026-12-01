@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.27.0';
+const VERSAO = '2.27.1';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1444,7 +1444,7 @@ async function telaFerias() {
     ${proximas.map(({ f, v }) => `<tr><td><b>${esc(f.nome.split(' ')[0])}</b></td><td>${dataBR(v.ini).slice(0, 5)} a ${dataBR(v.fim).slice(0, 5)}/${v.fim.slice(2, 4)}</td><td>${E.diasEntre(v.ini, v.fim)}</td><td>${v.cobre ? `${esc(nome(v.cobre))} <small>${(FORMAS_COB.find(([k]) => k === (v.forma || 'banco')) || [])[1] || ''}</small>` : '—'}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="mini">Nenhuma férias marcada daqui para frente.</p>'}
     ${conflitos.length ? `<p class="mini neg">⚠ ${conflitos.join(' · ')}</p>` : ''}
-    <p class="mini">Durante as férias o funcionário sai da escala e do ponto e conta como ausência justificada na premiação (não perde o bônus por presença). Quem cobre faz o horário de cobertura da ficha (ou o normal) e aparece na escala e no ponto como "cobre férias"; as horas a mais dele vão para o banco ou são pagas como extra, conforme escolhido aqui (confirme os dias pagos na tela de Ponto).</p>
+    <p class="mini">Durante as férias o funcionário sai da escala e do ponto, não recebe prêmio diário nos dias de férias, <b>não recebe o bônus mensal</b> no mês em que tiver férias e <b>não recebe VT nem VA</b> dos dias de férias (o VT do mês já desconta esses dias). Quem cobre faz o horário de cobertura da ficha (ou o normal) e aparece na escala e no ponto como "cobre férias"; as horas a mais dele vão para o banco ou são pagas como extra, conforme escolhido aqui (confirme os dias pagos na tela de Ponto).</p>
     <p class="mini">Regras da CLT: até 3 períodos, um com pelo menos 14 dias e os outros com pelo menos 5; não começar nos 2 dias antes do descanso semanal; avisar com 30 dias e pagar (com 1/3) até 2 dias antes do início.</p>
   </section>
   ${cards}`;

@@ -175,11 +175,13 @@ export function apuraMes(mk, mes, cfg, funcs) {
   }
   const fm = algumNovo ? faixaMes(tot.contados, cfg) : null;
   const minPres = (Number(cfg.presencaMin) || 80) / 100;
-  for (const pf of Object.values(porFunc)) {
+  for (const [fid, pf] of Object.entries(porFunc)) {
     const previstos = pf.T + pf.F; // ausências justificadas não contam como previstos (3.3)
     pf.previstos = previstos;
     pf.presencaPct = previstos ? pf.T / previstos : 0;
-    pf.elegivelBonus = !!fm && previstos > 0 && pf.presencaPct >= minPres;
+    // quem teve férias no mês não recebe o bônus mensal
+    pf.diasFerias = diasFeriasNoMes(funcs.find((f) => f.id === fid), mk);
+    pf.elegivelBonus = !!fm && previstos > 0 && pf.presencaPct >= minPres && !pf.diasFerias;
     pf.bonus = pf.elegivelBonus ? fm.valor : 0;
     pf.premioTotal = r2(pf.premioDiario + pf.bonus);
   }
@@ -191,6 +193,17 @@ export function apuraMes(mk, mes, cfg, funcs) {
 // f.fixos: lançamentos que se repetem todo mês [{desc, sinal:'+'|'-', tipo:'valor'|'pct', valor}]
 // folha (do mês): ajustes daquele mês (dias, VT, extras, descontos, fixos desligados)
 // dias úteis (segunda a sexta) do mês: previsão de VT quando o mês ainda não foi trabalhado
+// dias de férias do funcionário dentro do mês (todos, ou só os de segunda a sexta)
+export function diasFeriasNoMes(f, mk, soUteis) {
+  if (!f || !(f.ferias || []).length) return 0;
+  let n = 0;
+  for (let d = 1; d <= diasNoMes(mk); d++) {
+    const iso = `${mk}-${pad(d)}`, w = diaSemana(iso);
+    if (soUteis && (w < 1 || w > 5)) continue;
+    if (f.ferias.some((v) => v.ini && v.fim && iso >= v.ini && iso <= v.fim)) n++;
+  }
+  return n;
+}
 export function diasUteis(mk) { let n = 0; for (let d = 1; d <= diasNoMes(mk); d++) { const w = diaSemana(`${mk}-${pad(d)}`); if (w >= 1 && w <= 5) n++; } return n; }
 // data de pagamento de prêmios/extras/descontos do mês mk (e do VT do mês seguinte)
 export function diaPagamento(mk) { let [y, m] = mk.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${pad(m)}-01`; }
@@ -200,7 +213,8 @@ export function folhaFunc(f, pf, folha, cfg, mk) {
   const diasTrab = folha.diasTrab != null ? Number(folha.diasTrab) : 30 - (pf ? pf.F : 0);
   const salMes = folha.salMes != null ? Number(folha.salMes) : Number(f.salario) || 0;
   const salario = r2(salMes / 30 * diasTrab);
-  const vtDias = folha.vtDias != null ? Number(folha.vtDias) : (f.vtDiasPadrao ? Number(f.vtDiasPadrao) : (mk ? diasUteis(mk) : (pf ? pf.T : 0)));
+  // VT: dias úteis do mês menos os dias de férias (quem está de férias não recebe VT)
+  const vtDias = folha.vtDias != null ? Number(folha.vtDias) : Math.max(0, (f.vtDiasPadrao ? Number(f.vtDiasPadrao) : (mk ? diasUteis(mk) : (pf ? pf.T : 0))) - (mk ? diasFeriasNoMes(f, mk, true) : 0));
   const vtDia = folha.vtDia != null ? Number(folha.vtDia) : Number(f.vtDia) || 0;
   const vt = r2(vtDias * vtDia);
   const off = folha.fixosOff || [];
