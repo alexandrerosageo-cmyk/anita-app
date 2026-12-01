@@ -179,10 +179,12 @@ export function apuraMes(mk, mes, cfg, funcs) {
     const previstos = pf.T + pf.F; // ausências justificadas não contam como previstos (3.3)
     pf.previstos = previstos;
     pf.presencaPct = previstos ? pf.T / previstos : 0;
-    // quem teve férias no mês não recebe o bônus mensal
-    pf.diasFerias = diasFeriasNoMes(funcs.find((f) => f.id === fid), mk);
-    pf.elegivelBonus = !!fm && previstos > 0 && pf.presencaPct >= minPres && !pf.diasFerias;
-    pf.bonus = pf.elegivelBonus ? fm.valor : 0;
+    // férias no mês: bônus proporcional aos dias úteis fora das férias
+    const fx = funcs.find((f) => f.id === fid), uteis = diasUteis(mk);
+    pf.diasFerias = diasFeriasNoMes(fx, mk); pf.diasFeriasUteis = diasFeriasNoMes(fx, mk, true);
+    pf.propBonus = uteis ? Math.max(0, (uteis - pf.diasFeriasUteis) / uteis) : 1;
+    pf.elegivelBonus = !!fm && previstos > 0 && pf.presencaPct >= minPres && pf.propBonus > 0;
+    pf.bonus = pf.elegivelBonus ? r2(fm.valor * pf.propBonus) : 0;
     pf.premioTotal = r2(pf.premioDiario + pf.bonus);
   }
   return { mk, lista, tot, faixaMes: fm, proxMes: algumNovo ? proximaFaixaMes(tot.contados, cfg) : null, porFunc, regraNova: algumNovo };
