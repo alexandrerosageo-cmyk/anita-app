@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.31.1';
+const VERSAO = '2.31.2';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1083,7 +1083,7 @@ async function publicarPortais(silencioso) {
 }
 // sábados do mês atual e do próximo (quem trabalha) e as folgas da pessoa, para o app dela
 function escalaParaFunc(f) {
-  const ctx = ctxEscala(), hoje = hojeISO(), mks = [mkDe(hoje), somaMes(mkDe(hoje), 1)], out = { desde: ctx.desde, meses: {}, folgas: [] };
+  const ctx = ctxEscala(), hoje = hojeISO(), mks = [mkDe(hoje), somaMes(mkDe(hoje), 1), somaMes(mkDe(hoje), 2)], out = { desde: ctx.desde, meses: {}, folgas: [] };
   const nomeCurto = (id) => ((S.funcs.find((x) => x.id === id) || {}).nome || '').split(' ')[0];
   for (const mk of mks) out.meses[mk] = E.sabadosDoAno(Number(mk.slice(0, 4))).filter((sb) => sb.startsWith(mk)).map((sb) => ({ sab: sb, fechado: !!ctx.fechados[sb], nomes: (ctx.sabados[sb] || []).map(nomeCurto), eu: E.trabalhaSabado(f.id, sb, ctx.sabados) }));
   const p = ctx.pessoas.find((x) => x.id === f.id);
@@ -1284,9 +1284,10 @@ async function telaFuncionario(msg) {
   const blocoAmanha = proxDia ? `<p>${proxDia.iso === amanha ? '<b>Amanhã</b>' : `Amanhã (${nomeDia(amanha)}) é folga. <b>Próximo dia</b>`}: ${nomeDia(proxDia.iso)} ${dataBR(proxDia.iso).slice(0, 5)}, das <b>${P.minParaHora(proxDia.ini)} às ${P.minParaHora(proxDia.fim)}</b>${proxDia.almoco ? ` (intervalo de ${proxDia.almoco} min)` : ''}.</p>` : '';
   // sábados e folgas
   const es = portal && portal.escala;
-  const blocoEscala = es ? Object.entries(es.meses || {}).filter(([, l]) => l.length).map(([mk, l]) => `<h4>Sábados de ${nomeMes(mk).split(' ')[0]}</h4>
+  const mksEsc = [mkDe(hoje), somaMes(mkDe(hoje), 1)];
+  const blocoEscala = es ? mksEsc.map((mk) => [mk, (es.meses || {})[mk] || []]).filter(([, l]) => l.length).map(([mk, l]) => `<h4>Sábados de ${nomeMes(mk).split(' ')[0]}</h4>
       <div class="sab-lista">${l.map((x) => `<div class="${x.eu ? 'eu' : ''} ${x.fechado ? 'fech' : ''}"><b>${dataBR(x.sab).slice(0, 5)}</b><span>${x.fechado ? 'não abrimos' : x.nomes.length ? esc(x.nomes.join(', ')) : 'a definir'}</span></div>`).join('')}</div>`).join('')
-      + (es.folgas && es.folgas.length ? `<p class="mini">Suas folgas pelo sábado trabalhado: <b>${es.folgas.map((d) => `${nomeDia(d)} ${dataBR(d).slice(0, 5)}`).join(', ')}</b>.</p>` : (hoje < es.desde ? `<p class="mini">A escala 5x2, com folga depois do sábado trabalhado, começa em ${dataBR(es.desde)}.</p>` : ''))
+      + (es.folgas && es.folgas.some((d) => d >= hoje) ? `<p class="mini">Suas folgas pelo sábado trabalhado: <b>${es.folgas.filter((d) => d >= hoje).map((d) => `${nomeDia(d)} ${dataBR(d).slice(0, 5)}`).join(', ')}</b>.</p>` : (hoje < es.desde ? `<p class="mini">A escala 5x2, com folga depois do sábado trabalhado, começa em ${dataBR(es.desde)}.</p>` : ''))
     : '';
   const coms = (portal && portal.comunicados) || [];
   let lidos = new Set(); try { lidos = new Set(JSON.parse(localStorage.getItem('anita.comLidos') || '[]')); } catch (e) { /* sem armazenamento */ }
