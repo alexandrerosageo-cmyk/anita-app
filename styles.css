@@ -407,3 +407,4 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .com-item form input:not([type=checkbox]), #fComNovo input:not([type=checkbox]) { width: 100%; }
 .destinos { border: 1px solid #dde3ea; border-radius: 8px; margin: .5rem 0; display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
 .destinos label.chk { display: inline-flex !important; gap: .3rem; align-items: center; margin: 0 !important; }
+.com-destaque { border: 2px solid #1d5fa8; background: #f4f8fe; }

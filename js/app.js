@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.31.0';
+const VERSAO = '2.31.1';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1075,7 +1075,7 @@ async function publicarPortais(silencioso) {
     const doc = { nome: f.nome, horario: horarioEfetivo(f, E.addDias(hojeISO(), -35), E.addDias(hojeISO(), 70)), escala: escalaParaFunc(f), atualizado: new Date().toISOString(), meses: {} };
     for (const mk of meses) doc.meses[mk] = { ...valoresFunc(f, mk, dados[mk].M, dados[mk].ap, dados[mk].Mp), banco: await bancoHoras(f, mk) };
     doc.pagamentos = pagos.filter((x) => x.pp.linhas && x.pp.linhas[fid]).map((x) => ({ mk: x.mk, diaPg: x.pp.diaPg, mkVt: x.pp.mkVt, gerado: x.pp.gerado, ...x.pp.linhas[fid] }));
-    doc.comunicados = coms.filter((c) => c.todos || (c.para || []).includes(fid)).map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao || '', criado: c.criado, partes: c.partes, nomeArq: c.nomeArq }));
+    doc.comunicados = coms.filter((c) => c.todos || (c.para || []).includes(fid)).map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao || '', criado: c.criado, publicadoEm: c.publicadoEm || c.criado, partes: c.partes, nomeArq: c.nomeArq }));
     await S.store.set('portal', fid, doc); n++;
   }
   if (!silencioso) toast(`Valores atualizados no app de ${n} funcionário${n === 1 ? '' : 's'}`);
@@ -1291,7 +1291,11 @@ async function telaFuncionario(msg) {
   const coms = (portal && portal.comunicados) || [];
   let lidos = new Set(); try { lidos = new Set(JSON.parse(localStorage.getItem('anita.comLidos') || '[]')); } catch (e) { /* sem armazenamento */ }
   const naoLidos = coms.filter((c) => !lidos.has(c.id)).length;
-  const blocoComs = `<section class="card com-func" id="comunicados"><h3>📢 Comunicados</h3>${coms.length ? coms.map((c) => `<button class="com-linha ${lidos.has(c.id) ? '' : 'novo'}" data-act="comAbrirFunc" data-id="${c.id}" data-partes="${c.partes}" data-arq="${esc(c.nomeArq || '')}"><span><b>${esc(c.titulo)}</b>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>${dataBR(c.criado.slice(0, 10))}${lidos.has(c.id) ? '' : ' · <em>novo</em>'}</small></span><i>📄</i></button>`).join('') : '<p class="mini">Nenhum comunicado no momento.</p>'}</section>`;
+  const quando = (c) => c.publicadoEm || c.criado, limiteNovo = new Date(Date.now() - 3 * 864e5).toISOString();
+  const recentes = coms.filter((c) => quando(c) >= limiteNovo), antigos = coms.filter((c) => quando(c) < limiteNovo);
+  const linhaCom = (c) => `<button class="com-linha ${lidos.has(c.id) ? '' : 'novo'}" data-act="comAbrirFunc" data-id="${c.id}" data-partes="${c.partes}" data-arq="${esc(c.nomeArq || '')}"><span><b>${esc(c.titulo)}</b>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>${dataBR(quando(c).slice(0, 10))}${lidos.has(c.id) ? '' : ' · <em>novo</em>'}</small></span><i>📄</i></button>`;
+  const blocoComsNovos = recentes.length ? `<section class="card com-func com-destaque" id="comunicados-novos"><h3>📢 Comunicado${recentes.length > 1 ? 's' : ''} novo${recentes.length > 1 ? 's' : ''}</h3>${recentes.map(linhaCom).join('')}</section>` : '';
+  const blocoComs = `<section class="card com-func" id="comunicados"><h3>📢 Comunicados</h3>${antigos.length ? antigos.map(linhaCom).join('') : `<p class="mini">${recentes.length ? 'Os comunicados novos estão lá em cima, logo abaixo do ponto.' : 'Nenhum comunicado no momento.'}</p>`}</section>`;
   $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></span></div><span class="topo-dir"><a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
   <main class="func-app">
     <section class="card">
@@ -1299,6 +1303,7 @@ async function telaFuncionario(msg) {
       <div class="pbotoes">${P.TIPOS.map(botao).join('')}</div>
       ${aviso ? `<p class="mini">${esc(aviso)}</p>` : '<p class="mini">O ponto só é aceito no estacionamento.</p>'}
     </section>
+    ${blocoComsNovos}
     ${(() => {
       const pg = pagamentos.find((x) => x.diaPg === hoje);
       return pg ? `<section class="card pagto-func"><h3>💵 Seu pagamento de hoje, ${dataBR(pg.diaPg)}</h3><p class="total-func">${brl(pg.total)}</p>${tabPagto(pg)}</section>` : '';
@@ -1513,7 +1518,7 @@ async function telaComunicados() {
       const id = 'c' + Date.now().toString(36), partes = Math.ceil(b64.length / PARTE_COM);
       const acesso = { publicado: d.publicado, todos: d.todos, para: d.para };
       for (let i = 0; i < partes; i++) await S.store.set('comunicadosArq', `${id}_${i}`, { ...acesso, dados: b64.slice(i * PARTE_COM, (i + 1) * PARTE_COM) });
-      await S.store.set('comunicados', id, { ...d, nomeArq: arq.name, tamanho: arq.size, partes, criado: new Date().toISOString() });
+      const agora = new Date().toISOString(); await S.store.set('comunicados', id, { ...d, nomeArq: arq.name, tamanho: arq.size, partes, criado: agora, ...(d.publicado ? { publicadoEm: agora } : {}) });
       agendarPortal(); toast('Comunicado enviado'); telaComunicados();
     } catch (e) { toast('Não consegui enviar: ' + e.message, true); btn.disabled = false; btn.textContent = 'Enviar comunicado'; }
   };
@@ -1523,7 +1528,7 @@ async function telaComunicados() {
     if (!d.todos && !d.para.length && d.publicado) return toast('Escolha para quem vai o comunicado', true);
     try {
       for (let i = 0; i < c.partes; i++) { const p = await S.store.get('comunicadosArq', `${c.id}_${i}`); if (p) await S.store.set('comunicadosArq', `${c.id}_${i}`, { ...p, publicado: d.publicado, todos: d.todos, para: d.para }); }
-      const { id, ...resto } = c; await S.store.set('comunicados', c.id, { ...resto, ...d });
+      const { id, ...resto } = c; await S.store.set('comunicados', c.id, { ...resto, ...d, ...(d.publicado && !c.publicado ? { publicadoEm: new Date().toISOString() } : {}) });
       agendarPortal(); toast('Comunicado salvo'); telaComunicados();
     } catch (e) { toast('Não consegui salvar: ' + e.message, true); }
   });
@@ -2357,7 +2362,7 @@ $app.addEventListener('click', async (ev) => {
       S.cfg.escala = ce; await salvarCfg(); agendarPortal(); toast('Rodízio gerado'); telaEscala(S.ctxEscala); break;
     }
     case 'baterPonto': await baterPonto(el.dataset.tipo, el); break;
-    case 'comIr': ev.preventDefault(); document.getElementById('comunicados').scrollIntoView({ behavior: 'smooth' }); break;
+    case 'comIr': ev.preventDefault(); (document.getElementById('comunicados-novos') || document.getElementById('comunicados')).scrollIntoView({ behavior: 'smooth' }); break;
     case 'comAbrirFunc': { await abrirComunicado(el.dataset.id, Number(el.dataset.partes), el.dataset.arq, el); el.classList.remove('novo'); const em = el.querySelector('em'); if (em) em.parentNode.innerHTML = em.parentNode.innerHTML.replace(' · <em>novo</em>', ''); const b = document.querySelector('.com-ic em'); if (b) { const n = Number(b.textContent) - 1; if (n > 0) b.textContent = n; else b.remove(); } break; }
     case 'comAbrir': { const c = await S.store.get('comunicados', el.dataset.id); if (c) await abrirComunicado(el.dataset.id, c.partes, c.nomeArq, el); break; }
     case 'comTodos': el.closest('fieldset').querySelectorAll('[name=para]').forEach((x) => { x.disabled = el.checked; if (el.checked) x.checked = false; }); break;
