@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.29.0';
+const VERSAO = '2.29.1';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1004,7 +1004,7 @@ function pegarPosicao() {
   });
 }
 
-// incentivo do dia: carros, comissão e quanto a mais cada um ganha batendo a próxima meta
+// incentivo do dia: carros, premiação e quanto a mais cada um ganha batendo a próxima meta
 function ticketMedio(ap) { return ap.tot.pagas ? C.r2(ap.tot.valorPagas / ap.tot.pagas) : 60; }
 function diasUteisRestantes(iso) { const [y, m] = iso.split('-').map(Number), ult = new Date(y, m, 0).getDate(); let n = 0; for (let d = Number(iso.slice(8)) + 1; d <= ult; d++) { const w = new Date(y, m - 1, d).getDay(); if (w >= 1 && w <= 6) n++; } return n; }
 function incentivoHoje(M, ap) {
@@ -1160,7 +1160,7 @@ async function telaPontoEquipe(mk) {
     ${funcs.map((f) => { const a = ac(f); return a
       ? `<div class="item-folha"><span>✅</span><span class="fixo-desc"><b>${esc(f.nome)}</b> · usuário <b>${esc(a.usuario)}</b></span><button class="btn link mini perigo" data-act="removerAcesso" data-uid="${a.id}">remover</button></div>`
       : `<form class="fAcesso linha" data-f="${f.id}"><b>${esc(f.nome)}</b><input name="usuario" value="${P.slug(f.nome.split(' ')[0])}" placeholder="usuário" required><input name="senha" placeholder="senha (6+)" minlength="6" required><button class="btn">Criar acesso</button></form>`; }).join('')}
-    <p class="mini">O funcionário abre o mesmo endereço do app e entra com usuário e senha. Ele vê só os botões do ponto, os carros do dia, a comissão e quanto falta para as metas.</p>
+    <p class="mini">O funcionário abre o mesmo endereço do app e entra com usuário e senha. Ele vê só os botões do ponto, os carros do dia, a premiação e quanto falta para as metas.</p>
     <button class="btn" data-act="publicarPortal">🔄 Atualizar agora o app dos funcionários</button>
     <p class="mini">Atualiza sozinho sempre que você salva um dia ou a folha.</p>
   </section>
@@ -1216,7 +1216,7 @@ async function telaFuncionario(msg) {
   const v = portal && portal.meses && portal.meses[mkDe(hoje)], hj = v && v.hoje && v.hoje.dia === hoje ? v.hoje : null;
   const pct = (x) => String(x).replace('.', ',');
   let metaDia = '';
-  if (hj && hj.regraNova) metaDia = hj.prox ? `🎯 Faltam <b>${hj.prox.faltam} carro${hj.prox.faltam > 1 ? 's' : ''}</b> para a comissão de hoje subir para <b>${pct(hj.prox.pct)}%</b>: cerca de <b>+${brl(hj.prox.ganho)}</b> para você. Bora!` : (hj.contados ? '🏆 Meta máxima do dia batida! Cada carro a mais ainda soma na comissão.' : '');
+  if (hj && hj.regraNova) metaDia = hj.prox ? `🎯 Faltam <b>${hj.prox.faltam} carro${hj.prox.faltam > 1 ? 's' : ''}</b> para a premiação de hoje subir para <b>${pct(hj.prox.pct)}%</b>: cerca de <b>+${brl(hj.prox.ganho)}</b> para você. Bora!` : (hj.contados ? '🏆 Meta máxima do dia batida! Cada carro a mais ainda soma na premiação.' : '');
   else if (hj && hj.mais1) metaDia = `🚗 Cada lavagem paga a mais hoje rende cerca de <b>+${brl(hj.mais1.ganho)}</b> para você.`;
   let metaMes = '';
   if (v && v.regraNova) {
@@ -1226,12 +1226,12 @@ async function telaFuncionario(msg) {
   const comissao = v ? `
     <div class="kpis">
       <div class="kpi"><small>Carros hoje</small><b>${hj ? hj.contados : 0}</b><small>equipe</small></div>
-      <div class="kpi"><small>Comissão hoje</small><b>${brl(hj ? hj.premio : 0)}</b>${hj && hj.pct ? `<small>${pct(hj.pct)}% da base</small>` : ''}</div>
+      <div class="kpi"><small>Premiação hoje</small><b>${brl(hj ? hj.premio : 0)}</b>${hj && hj.pct ? `<small>${pct(hj.pct)}% da base</small>` : ''}</div>
     </div>
     ${metaDia ? `<p class="meta-falta">${metaDia}</p>` : ''}
     <div class="kpis">
       <div class="kpi"><small>Carros no mês</small><b>${v.carrosEquipe}</b><small>equipe</small></div>
-      <div class="kpi"><small>Comissão do mês</small><b>${brl(v.premio)}</b><small>até agora${v.bonus ? `, com bônus ${brl(v.bonus)}` : ''}</small></div>
+      <div class="kpi"><small>Premiação do mês</small><b>${brl(v.premio)}</b><small>até agora${v.bonus ? `, com bônus ${brl(v.bonus)}` : ''}</small></div>
     </div>
     ${metaMes ? `<p class="meta-falta">${metaMes}</p>` : ''}
     ${(() => {
@@ -1243,7 +1243,7 @@ async function telaFuncionario(msg) {
         ${v.extrasHoras ? `<p class="mini">Horas extras aprovadas para pagamento no mês: <b>${brl(v.extrasHoras)}</b>.</p>` : ''}
         <p class="mini">Saldo = horas trabalhadas − horas previstas na sua escala. As horas a mais podem ser compensadas ou pagas como extra, quando aprovadas.</p></div>`;
     })()}
-    <p class="mini">Comissão e bônus são pagos no dia ${dataBR(v.diaPg).slice(0, 5)}. Atualizado às ${new Date(portal.atualizado).toLocaleTimeString('pt-BR').slice(0, 5)} de ${new Date(portal.atualizado).toLocaleDateString('pt-BR').slice(0, 5)}.</p>`
+    <p class="mini">Premiação e bônus são pagos no dia ${dataBR(v.diaPg).slice(0, 5)}. Atualizado às ${new Date(portal.atualizado).toLocaleTimeString('pt-BR').slice(0, 5)} de ${new Date(portal.atualizado).toLocaleDateString('pt-BR').slice(0, 5)}.</p>`
     : '<p class="mini">Os números do dia ainda não foram publicados.</p>';
   // próximo dia de trabalho
   const cal = (h && h.calendario) || {};
@@ -1270,7 +1270,7 @@ async function telaFuncionario(msg) {
       return `<section class="card pagto-func"><h3>💵 Seu pagamento de ${dataBR(pg.diaPg)}</h3>
         <p class="total-func">${brl(pg.total)}</p>
         <table class="tab"><tbody>
-        ${lin(`Comissão de ${nomeMes(pg.mk).split(' ')[0]}${pg.bonus ? `<small>diária ${brl(pg.diario)} + bônus ${brl(pg.bonus)}</small>` : ''}`, brl(pg.premio))}
+        ${lin(`Premiação de ${nomeMes(pg.mk).split(' ')[0]}${pg.bonus ? `<small>diária ${brl(pg.diario)} + bônus ${brl(pg.bonus)}</small>` : ''}`, brl(pg.premio))}
         ${(pg.extras || []).map((e) => lin(`+ ${esc(e.desc)}`, brl(e.valor))).join('')}
         ${(pg.descontos || []).map((e) => lin(`− ${esc(e.desc)}`, '−' + brl(e.valor))).join('')}
         ${lin(`VT de ${nomeMes(pg.mkVt).split(' ')[0]}<small>${pg.vtDias} dias × ${brl(pg.vtDia)}</small>`, brl(pg.vt))}
