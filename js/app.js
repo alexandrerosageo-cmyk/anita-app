@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.28.0';
+const VERSAO = '2.29.0';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -769,16 +769,23 @@ async function telaPagtoPdf(mk) {
     const pf = ap.porFunc[f.id] || { T: 0, F: 0, J: 0, previstos: 0, presencaPct: 0, premioDiario: 0, bonus: 0, premioTotal: 0, elegivelBonus: false, dias: [] };
     const fo = (M.folha || {})[f.id] || {}, r = C.folhaFunc(f, pf, fo, S.cfg, mk), vt = C.folhaFunc(f, null, (Mp.folha || {})[f.id], S.cfg, mkProx);
     const det = [...(fo.extras || []).filter((e) => Number(e.valor)).map((e) => `+ ${e.desc || 'extra'} ${brl(e.valor)}`), ...(fo.descontos || []).filter((e) => Number(e.valor)).map((e) => `− ${e.desc || 'desconto'} ${brl(e.valor)}`)];
-    return { f, r, vt, total: C.r2(r.variavel + vt.vt), det };
+    const extras = [...(r.fixos || []).filter((x) => x.ativo && x.sinal === '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.extras || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Extra', valor: Number(e.valor) }))];
+    const descontos = [...(r.fixos || []).filter((x) => x.ativo && x.sinal !== '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.descontos || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Desconto', valor: Number(e.valor) }))];
+    return { f, r, vt, total: C.r2(r.variavel + vt.vt), det, diario: C.r2(pf.premioDiario || 0), bonus: C.r2(pf.bonus || 0), extras, descontos };
   });
   const soma = (fn) => C.r2(linhas.reduce((a, l) => a + fn(l), 0));
   document.title = `Pagamento ${dataBR(diaPg)} - Anita`;
+  // guarda o que foi impresso para mostrar a cada funcionário no app do ponto
+  if (!S.leitura) {
+    M.pagamentoPdf = { gerado: new Date().toISOString(), diaPg, mkVt: mkProx, linhas: Object.fromEntries(linhas.map((l) => [l.f.id, { premio: l.r.premio, diario: l.diario, bonus: l.bonus, extras: l.extras, descontos: l.descontos, vt: l.vt.vt, vtDias: l.vt.vtDias, vtDia: l.vt.vtDia, total: l.total }])) };
+    salvarMes(mk); gravarMes(mk).then(() => agendarPortal()).catch(() => {});
+  }
   $app.innerHTML = `<div class="pdf-barra naoimprime"><a class="btn" href="#/equipe/${mk}">‹ Voltar</a><button class="btn grande-inline" data-act="imprimir">🖨️ Imprimir / salvar PDF</button></div>
     <div class="pdf"><section class="pdf-pag">
       <header class="pdf-cab"><div class="pdf-marca"><img src="icons/logo.png" alt=""><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div></div><div class="pdf-tit">Pagamentos de ${dataBR(diaPg)}<small>Prêmios, extras e descontos de ${nomeMes(mk)} + VT de ${nomeMes(mkProx)}</small></div></header>
-      <table class="pdf-tab"><thead><tr><th>Funcionário</th><th>Chave PIX</th><th>Prêmio</th><th>Extras</th><th>Desc.</th><th>VT ${nomeMes(mkProx).slice(0, 3)}</th><th>A pagar</th></tr></thead><tbody>
-      ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b>${l.det.length ? `<small>${esc(l.det.join(' · '))}</small>` : ''}</td><td class="pix">${l.f.pix ? esc(l.f.pix) : '<span class="neg">sem PIX no cadastro</span>'}</td><td>${brl(l.r.premio)}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td><td>${brl(l.vt.vt)}<small>${l.vt.vtDias} × ${brl(l.vt.vtDia)}</small></td><td><b>${brl(l.total)}</b></td></tr>`).join('')}
-      <tr class="tot"><td colspan="2">Total</td><td>${brl(soma((l) => l.r.premio))}</td><td>${brl(soma((l) => l.r.extras))}</td><td>${soma((l) => l.r.descontos) ? '−' + brl(soma((l) => l.r.descontos)) : '—'}</td><td>${brl(soma((l) => l.vt.vt))}</td><td><b>${brl(soma((l) => l.total))}</b></td></tr>
+      <table class="pdf-tab"><thead><tr><th>Funcionário</th><th>Valor total</th><th>Chave PIX</th><th>Prêmio</th><th>Extras</th><th>Desc.</th><th>VT ${nomeMes(mkProx).slice(0, 3)}</th></tr></thead><tbody>
+      ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b>${l.det.length ? `<small>${esc(l.det.join(' · '))}</small>` : ''}</td><td class="total-pg"><b>${brl(l.total)}</b></td><td class="pix">${l.f.pix ? esc(l.f.pix) : '<span class="neg">sem PIX no cadastro</span>'}</td><td>${brl(l.r.premio)}${l.bonus ? `<small>diário ${brl(l.diario)} + bônus ${brl(l.bonus)}</small>` : ''}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td><td>${brl(l.vt.vt)}<small>${l.vt.vtDias} × ${brl(l.vt.vtDia)}</small></td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td><b>${brl(soma((l) => l.total))}</b></td><td></td><td>${brl(soma((l) => l.r.premio))}</td><td>${brl(soma((l) => l.r.extras))}</td><td>${soma((l) => l.r.descontos) ? '−' + brl(soma((l) => l.r.descontos)) : '—'}</td><td>${brl(soma((l) => l.vt.vt))}</td></tr>
       </tbody></table>
       <p class="pdf-nota">Pagar até ${dataBR(diaPg)} por PIX, na chave indicada de cada funcionário. Salários não incluídos (pagos à parte). Gerado em ${dataBR(hojeISO())}.</p>
       <div class="pdf-assinatura">${S.cfg.assinatura ? `<img src="${S.cfg.assinatura}" alt="">` : '<div class="espaco"></div>'}<span><b>${esc(S.cfg.assinaturaNome || 'Alexandre Rosa')}</b><br>Responsável · Anita Parking Estacionamento</span></div>
@@ -1046,6 +1053,8 @@ async function publicarPortais(silencioso) {
     const f = S.funcs.find((x) => x.id === fid); if (!f) continue;
     const doc = { nome: f.nome, horario: horarioEfetivo(f, E.addDias(hojeISO(), -35), E.addDias(hojeISO(), 70)), escala: escalaParaFunc(f), atualizado: new Date().toISOString(), meses: {} };
     for (const mk of meses) doc.meses[mk] = { ...valoresFunc(f, mk, dados[mk].M, dados[mk].ap, dados[mk].Mp), banco: await bancoHoras(f, mk) };
+    const Mant = dados[meses[0]].M, snap = Mant.pagamentoPdf && Mant.pagamentoPdf.linhas[fid];
+    if (snap) doc.pagamento = { mk: meses[0], diaPg: Mant.pagamentoPdf.diaPg, mkVt: Mant.pagamentoPdf.mkVt, gerado: Mant.pagamentoPdf.gerado, ...snap };
     await S.store.set('portal', fid, doc); n++;
   }
   if (!silencioso) toast(`Valores atualizados no app de ${n} funcionário${n === 1 ? '' : 's'}`);
@@ -1254,6 +1263,20 @@ async function telaFuncionario(msg) {
       <div class="pbotoes">${P.TIPOS.map(botao).join('')}</div>
       ${aviso ? `<p class="mini">${esc(aviso)}</p>` : '<p class="mini">O ponto só é aceito no estacionamento.</p>'}
     </section>
+    ${(() => {
+      const pg = portal && portal.pagamento;
+      if (!pg || hoje < pg.diaPg || hoje > E.addDias(pg.diaPg, 40)) return '';
+      const lin = (t, v, cls = '') => `<tr class="${cls}"><td>${t}</td><td class="r">${v}</td></tr>`;
+      return `<section class="card pagto-func"><h3>💵 Seu pagamento de ${dataBR(pg.diaPg)}</h3>
+        <p class="total-func">${brl(pg.total)}</p>
+        <table class="tab"><tbody>
+        ${lin(`Comissão de ${nomeMes(pg.mk).split(' ')[0]}${pg.bonus ? `<small>diária ${brl(pg.diario)} + bônus ${brl(pg.bonus)}</small>` : ''}`, brl(pg.premio))}
+        ${(pg.extras || []).map((e) => lin(`+ ${esc(e.desc)}`, brl(e.valor))).join('')}
+        ${(pg.descontos || []).map((e) => lin(`− ${esc(e.desc)}`, '−' + brl(e.valor))).join('')}
+        ${lin(`VT de ${nomeMes(pg.mkVt).split(' ')[0]}<small>${pg.vtDias} dias × ${brl(pg.vtDia)}</small>`, brl(pg.vt))}
+        ${lin('<b>Total a receber</b>', `<b>${brl(pg.total)}</b>`, 'tot')}
+        </tbody></table><p class="mini">Pago por PIX. O salário é pago à parte.</p></section>`;
+    })()}
     <section class="card">${comissao}</section>
     ${blocoAmanha || blocoEscala ? `<section class="card"><h3>Minha escala</h3>${blocoAmanha}${blocoEscala}</section>` : ''}
     <details class="mini senha"><summary>Trocar minha senha</summary>

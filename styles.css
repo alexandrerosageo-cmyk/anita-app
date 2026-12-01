@@ -385,3 +385,6 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .fer-cob { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-end; margin-top: .3rem; }
 .fer-cob label { flex: 1 1 7rem; font-size: .75rem; }
 .tag-cob { display: block; font-size: .66rem; color: #7a4d00; background: #fff1cc; border-radius: 4px; padding: 0 .25rem; margin-top: .1rem; white-space: nowrap; }
+.pdf-tab td.total-pg { font-size: 13px; white-space: nowrap; }
+.pagto-func { border: 2px solid #1d7a3e; }
+.pagto-func .total-func { font-size: 1.8rem; font-weight: 800; color: #1d7a3e; margin: .2rem 0 .5rem; }
