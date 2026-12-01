@@ -110,8 +110,8 @@ export function saldoDia(d, h) {
 export const fmtSaldo = (min) => (min ? `${min > 0 ? '+' : '−'}${fmtHoras(Math.abs(min))}` : '0h00');
 
 // valor das horas extras do dia pela CCT (cl. 26ª): 50% nas 2 primeiras horas, 100% nas demais; hora = salário / 220
-export function valorExtra(min, salario) {
-  const hora = (Number(salario) || 0) / 220;
+export function valorExtra(min, salario, divisor) {
+  const hora = (Number(salario) || 0) / (Number(divisor) || 220);
   const a = Math.min(min, 120), b = Math.max(0, min - 120);
   return Math.round(((a / 60) * hora * 1.5 + (b / 60) * hora * 2) * 100) / 100;
 }

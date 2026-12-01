@@ -4,6 +4,14 @@ export const DIAS = [[1, 'Seg'], [2, 'Ter'], [3, 'Qua'], [4, 'Qui'], [5, 'Sex'],
 export const FUNC_PADRAO = { 1: ['07:00', '20:00'], 2: ['07:00', '20:00'], 3: ['07:00', '20:00'], 4: ['07:00', '20:00'], 5: ['07:00', '20:00'], 6: ['09:30', '15:30'] };
 export const DESDE_PADRAO = '2027-01-01';
 export const LIMITE_SEMANA = 44 * 60, LIMITE_DIA = 10 * 60;
+// EC 141/2026 (fim da 6x1): 42h por semana 60 dias após a promulgação (16/10/2026) e 40h doze meses depois
+export const LEI42_PADRAO = '2026-12-15', LEI40_PADRAO = '2027-12-15';
+export function limites(iso, ctx) {
+  const l42 = (ctx && ctx.lei42) || LEI42_PADRAO, l40 = (ctx && ctx.lei40) || LEI40_PADRAO;
+  if (iso >= l40) return { semana: 40 * 60, dia: 8 * 60, nome: '40h' };
+  if (iso >= l42) return { semana: 42 * 60, dia: 8 * 60 + 24, nome: '42h' };
+  return { semana: 44 * 60, dia: 8 * 60, nome: '44h' };
+}
 
 const p2 = (n) => String(n).padStart(2, '0');
 export const hm = (s) => { if (s == null || String(s).trim() === '') return null; const [h, m] = String(s).split(':').map(Number); return Number.isFinite(h) ? h * 60 + (m || 0) : null; };
@@ -58,8 +66,11 @@ export const feriasEm = (p, iso) => (p.ferias || []).find((v) => v.ini && v.fim 
 export const trabalhaSabado = (id, sab, sabados) => ((sabados || {})[sab] || []).includes(id);
 const rodizioValendo = (ctx, iso) => iso >= (ctx.desde || DESDE_PADRAO);
 
-// folga neste dia útil porque trabalhou no sábado anterior?
-export const folgaAposSabado = (p, iso, ctx) => rodizioValendo(ctx, iso) && dow(iso) === p.folgaApos && trabalhaSabado(p.id, sabadoAnterior(iso), ctx.sabados);
+// sábado que gera a folga deste dia: o da mesma semana (padrão da lei: 2 folgas por semana)
+// ou o da semana anterior (só com acordo/convenção coletiva que autorize compensação no mês)
+export const sabadoDaFolga = (iso, ctx) => ((ctx && ctx.folgaRegra) === 'seguinte' ? sabadoAnterior(iso) : sabadoDe(iso));
+export const diaDaFolga = (sab, p, ctx) => addDias(sab, (ctx && ctx.folgaRegra) === 'seguinte' ? p.folgaApos + 1 : p.folgaApos - 6);
+export const folgaAposSabado = (p, iso, ctx) => rodizioValendo(ctx, iso) && dow(iso) === p.folgaApos && trabalhaSabado(p.id, sabadoDaFolga(iso, ctx), ctx.sabados);
 
 // o que a pessoa faz no dia: {t: turno|null, motivo}
 export function diaDe(p, iso, ctx) {
@@ -125,13 +136,14 @@ export function buracos(fatias, teste) {
 
 // horas de uma semana (segunda a sábado) com avisos
 export function conferirSemana(p, segunda, ctx) {
-  const avisos = []; let total = 0, dias = 0, ant = null;
+  const avisos = [], lim = limites(segunda, ctx); let total = 0, dias = 0, ant = null;
   for (const [d, nome] of DIAS) {
     const iso = addDias(segunda, d - 1), { t } = diaDe(p, iso, ctx);
     if (t) {
       dias++; total += t.trab;
       const span = t.s - t.e;
       if (t.trab > LIMITE_DIA) avisos.push(`${nome}: ${fmtH(t.trab)}, passa de 10h`);
+      else if (t.trab > lim.dia) avisos.push(`${nome}: ${fmtH(t.trab)}, acima de ${fmtH(lim.dia)} (só com acordo coletivo ou como hora extra)`);
       if (t.trab > 360 && t.a < 60) avisos.push(`${nome}: acima de 6h pede almoço de 1h`);
       if (t.a > 120) avisos.push(`${nome}: intervalo acima de 2h só com acordo escrito`);
       if (span > 240 && span <= 360 && t.a < 15) avisos.push(`${nome}: de 4h a 6h pede pausa de 15 min`);
@@ -139,7 +151,9 @@ export function conferirSemana(p, segunda, ctx) {
     }
     ant = t;
   }
-  return { total, dias, avisos };
+  if (total > lim.semana) avisos.push(`${fmtH(total)} na semana, acima de ${lim.nome}`);
+  if (dias > 5 && (!ctx || ctx.folgaRegra !== 'seguinte')) avisos.push(`${dias} dias de trabalho: a lei pede 2 folgas por semana`);
+  return { total, dias, avisos, limite: lim.semana };
 }
 
 // rodízio do ano: distribui os sábados entre as pessoas escolhidas, em ordem, N por sábado

@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.27.2';
+const VERSAO = '2.28.0';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -750,7 +750,7 @@ function fichaHorario(f) {
     ${E.DIAS.map(([d, n]) => lin('d' + d, dias[d] || {}, n)).join('')}
     ${lin('cb', cb, 'Cobrindo folga')}
     </tbody></table></div>
-    <div class="grade2"><label>Folga depois do sábado trabalhado<select name="hFolgaApos">${E.DIAS.slice(0, 5).map(([d, n]) => `<option value="${d}" ${Number(h.folgaApos || 3) === d ? 'selected' : ''}>${n} da semana seguinte</option>`).join('')}</select></label></div>
+    <div class="grade2"><label>Folga pelo sábado trabalhado<select name="hFolgaApos">${E.DIAS.slice(0, 5).map(([d, n]) => `<option value="${d}" ${Number(h.folgaApos || 3) === d ? 'selected' : ''}>${n} ${cfgEscala().folgaRegra === 'seguinte' ? 'da semana seguinte' : 'da mesma semana'}</option>`).join('')}</select></label></div>
     <p class="mini">Sábado: o horário vale só nos sábados em que ele estiver na escala (a partir de ${dataBR(cfgEscala().desde)}). "Cobrindo folga" é o horário dele no dia em que um colega da mesma função folga pelo sábado (em branco = horário normal). Intervalo: a duração em minutos é o que conta (60 de almoço; 15 de pausa em jornadas de 4h a 6h); o horário de início é só referência, porque eles revezam no dia.</p>`;
 }
 function lerFichaHorario(fd) {
@@ -1078,7 +1078,7 @@ async function definirExtra(fid, dia, min) {
   const mk = mkDe(dia), M = await mes(mk), f = S.funcs.find((x) => x.id === fid);
   M.folha = M.folha || {}; const fo = M.folha[fid] = M.folha[fid] || {};
   fo.extras = (fo.extras || []).filter((e) => e.ponto !== dia);
-  if (min > 0) fo.extras.push({ desc: `Horas extras ${dia.slice(8)}/${dia.slice(5, 7)} (${P.fmtHoras(min)})`, valor: P.valorExtra(min, f.salario), ponto: dia, min });
+  if (min > 0) fo.extras.push({ desc: `Horas extras ${dia.slice(8)}/${dia.slice(5, 7)} (${P.fmtHoras(min)})`, valor: P.valorExtra(min, f.salario, S.divisorHora), ponto: dia, min });
   M.folhaApp = true; salvarMes(mk); await gravarMes(mk).catch(() => {});
   status('Salvo ✓'); redesenhar(() => telaPontoEquipe(S.ctxPonto));
 }
@@ -1093,6 +1093,7 @@ const minPagos = (M, fid, dia, saldo) => { const e = extraDoDia(M, fid, dia); re
 const lerDuracao = (t) => { t = String(t || '').trim().replace(',', '.'); if (!t) return 0; if (t.includes(':')) { const [h, m] = t.split(':').map(Number); return (h || 0) * 60 + (m || 0); } if (/h/i.test(t)) { const [h, m] = t.toLowerCase().split('h').map(Number); return (h || 0) * 60 + (m || 0); } const n = Number(t); return n <= 12 ? Math.round(n * 60) : Math.round(n); };
 async function telaPontoEquipe(mk) {
   const local = await localTrabalho(), jan = { ...P.JANELA_PADRAO, ...local };
+  S.divisorHora = Number(local.divisor) || 220;
   const M = await mes(mk);
   S.acessos = await S.store.list('equipeAcesso').catch(() => []);
   const funcs = S.funcs.filter((f) => f.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome));
@@ -1125,7 +1126,7 @@ async function telaPontoEquipe(mk) {
       ${linhas.map((l) => `<tr class="${l.pago ? 'pago' : ''} ${l.semAlmoco || l.incompleto ? 'pt-falta' : ''}"><td>${l.iso.slice(8)}/${l.iso.slice(5, 7)}<small>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(l.iso + 'T12:00').getDay()]}</small>${l.cobre ? `<small class="tag-cob">cobre férias de ${esc(((S.funcs.find((x) => x.id === l.cobre.de) || {}).nome || '').split(' ')[0])} · ${l.cobre.forma === 'extra' ? 'pagar extra' : l.cobre.forma === 'nenhuma' ? 'sem extra' : 'banco'}</small>` : ''}${l.ferias ? '<small class="tag-cob">férias</small>' : ''}</td>${P.TIPOS.map(([k]) => `<td>${cel(l, k)}</td>`).join('')}
         <td class="r">${P.fmtHoras(l.trab)}${l.semAlmoco ? `<small class="alerta">sem almoço: −${l.almocoPrevisto} min</small>` : l.incompleto ? '<small class="alerta">marcação incompleta</small>' : ''}</td><td class="r ${l.saldo > 0 ? 'pos' : l.saldo < 0 ? 'neg' : ''}">${l.dd.marcas.length ? P.fmtSaldo(l.saldo) : '—'}</td>
         <td>${l.saldo > 0 || l.pago ? `<div class="extra-cel"><input class="hora-in" inputmode="numeric" data-pextra="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}" value="${l.pagoMin ? P.minParaHora(l.pagoMin) : ''}" placeholder="0:00" title="horas a pagar (até ${P.fmtHoras(Math.max(0, l.saldo))})"><button class="btn link mini" data-act="extraTudo" data-f="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}">tudo</button>
-          <small>${l.pagoMin ? `paga ${P.fmtHoras(l.pagoMin)} = ${brl(l.pagoValor)}${l.saldo - l.pagoMin > 0 ? ` · banco ${P.fmtHoras(l.saldo - l.pagoMin)}` : ''}` : `tudo no banco · pagar tudo: ${brl(P.valorExtra(Math.max(0, l.saldo), f.salario))}`}</small></div>` : ''}</td></tr>`).join('')}
+          <small>${l.pagoMin ? `paga ${P.fmtHoras(l.pagoMin)} = ${brl(l.pagoValor)}${l.saldo - l.pagoMin > 0 ? ` · banco ${P.fmtHoras(l.saldo - l.pagoMin)}` : ''}` : `tudo no banco · pagar tudo: ${brl(P.valorExtra(Math.max(0, l.saldo), f.salario, S.divisorHora))}`}</small></div>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="mini">Nenhum dia de expediente neste mês até hoje.</p>'}
     </section>`);
   }
@@ -1134,7 +1135,7 @@ async function telaPontoEquipe(mk) {
   <p><a href="#/equipe" class="btn link">‹ Equipe</a></p>
   <div class="navdata"><a class="btn ic" href="#/ponto/${somaMes(mk, -1)}">‹</a><b>Ponto de ${nomeMes(mk)}</b><a class="btn ic" href="#/ponto/${somaMes(mk, 1)}">›</a></div>
   ${blocos.join('')}
-  <p class="mini">Toque num horário para corrigir (apagar o campo remove a marcação). Em vermelho: marcado fora do local. Saldo positivo vai para o banco de horas; em "Extra", digite quantas horas daquele dia pagar (ex.: 1:30) ou toque em "tudo" — o que não for pago fica no banco (50% nas 2 primeiras horas, 100% nas demais; hora = salário ÷ 220).</p>
+  <p class="mini">Toque num horário para corrigir (apagar o campo remove a marcação). Em vermelho: marcado fora do local. Saldo positivo vai para o banco de horas; em "Extra", digite quantas horas daquele dia pagar (ex.: 1:30) ou toque em "tudo" — o que não for pago fica no banco (50% nas 2 primeiras horas, 100% nas demais; hora = salário ÷ divisor, hoje ${S.divisorHora || 220}).</p>
   <section class="card"><h3>Local de trabalho e horário dos botões</h3>
     <p>${local.lat != null ? `Local definido em ${local.lat.toFixed(5)}, ${local.lng.toFixed(5)} · <a href="https://maps.google.com/?q=${local.lat},${local.lng}" target="_blank" rel="noopener">ver no mapa</a>` : '<b class="neg">Local ainda não definido: os funcionários não conseguem bater o ponto.</b>'}</p>
     <button class="btn" data-act="pontoLocalAqui">📍 Usar minha localização atual (estando no estacionamento)</button>
@@ -1142,6 +1143,7 @@ async function telaPontoEquipe(mk) {
       <label>Raio aceito (m)<input id="pt-raio" data-ponto-cfg="raio" inputmode="numeric" value="${local.raio}"></label>
       <label>Liberar antes da entrada (min)<input id="pt-antes" data-ponto-cfg="antes" inputmode="numeric" value="${jan.antes}"></label>
       <label>Até depois da saída (min)<input id="pt-depois" data-ponto-cfg="depois" inputmode="numeric" value="${jan.depois}"></label>
+      <label>Divisor da hora extra<input id="pt-div" data-ponto-cfg="divisor" inputmode="numeric" value="${local.divisor || 220}" title="220 para 44h semanais; 210 para 42h; 200 para 40h (confirme com o contador)"></label>
     </div>
     <p class="mini">Os botões só funcionam no local e dentro do horário de cada funcionário (cadastrado na ficha, em Equipe), com essas folgas.</p>
   </section>
@@ -1343,14 +1345,14 @@ async function telaEscala(mk) {
   };
   const sabados = sabMes.map((sab) => {
     if (ctx.fechados[sab]) return `<div class="esc-sab fechado"><b>${sab.slice(8)}/${sab.slice(5, 7)}</b><span class="esc-chips"><button class="chip off" data-act="escFechado" data-dia="${sab}">🚫 Não abrimos</button></span><small>Toque para voltar a abrir neste sábado.</small></div>`;
-    const pr = problemas(sab), folgas = pessoas.filter((p) => E.trabalhaSabado(p.id, sab, ctx.sabados)).map((p) => `${p.nome.split(' ')[0]} folga ${E.DIAS[p.folgaApos - 1][1].toLowerCase()} ${E.addDias(sab, p.folgaApos + 1).slice(8)}/${E.addDias(sab, p.folgaApos + 1).slice(5, 7)}`);
+    const pr = problemas(sab), folgas = pessoas.filter((p) => E.trabalhaSabado(p.id, sab, ctx.sabados)).map((p) => `${p.nome.split(' ')[0]} folga ${E.DIAS[p.folgaApos - 1][1].toLowerCase()} ${E.diaDaFolga(sab, p, ctx).slice(8)}/${E.diaDaFolga(sab, p, ctx).slice(5, 7)}`);
     return `<div class="esc-sab"><b>${sab.slice(8)}/${sab.slice(5, 7)}</b><span class="esc-chips">${pessoas.map((p) => `<button class="chip ${E.trabalhaSabado(p.id, sab, ctx.sabados) ? 'on' : ''}" data-act="escSab" data-sab="${sab}" data-id="${p.id}">${esc(p.nome.split(' ')[0])}</button>`).join('')}<button class="chip" data-act="escFechado" data-dia="${sab}">Não abrimos</button></span>${folgas.length ? `<small>${esc(folgas.join(' · '))}</small>` : ''}${pr.length ? `<small class="neg">⚠ ${pr.join(' · ')}</small>` : ''}</div>`;
   }).join('');
   const semanaPr = []; for (let d = 1; d <= 6; d++) { const iso = E.addDias(S.semEsc, d - 1); for (const x of problemas(iso)) semanaPr.push(`${E.DIAS[d - 1][1]}: ${x}`); }
   const proxSeg = E.addDias(S.semEsc, 7);
   const horas = pessoas.map((p) => {
     const a = E.conferirSemana(p, S.semEsc, ctx), b = E.conferirSemana(p, proxSeg, ctx), media = Math.round((a.total + b.total) / 2);
-    return `<tr><td>${esc(p.nome)}${a.avisos.length ? `<small class="neg">⚠ ${esc(a.avisos.join(' · '))}</small>` : ''}</td><td class="r ${a.total > E.LIMITE_SEMANA ? 'alerta' : ''}">${E.fmtH(a.total)}<small>${a.dias} dias</small></td><td class="r">${E.fmtH(b.total)}</td><td class="r ${media > E.LIMITE_SEMANA ? 'neg' : ''}">${E.fmtH(media)}</td></tr>`;
+    return `<tr><td>${esc(p.nome)}${a.avisos.length ? `<small class="neg">⚠ ${esc(a.avisos.join(' · '))}</small>` : ''}</td><td class="r ${a.total > a.limite ? 'alerta' : ''}">${E.fmtH(a.total)}<small>${a.dias} dias</small></td><td class="r">${E.fmtH(b.total)}</td><td class="r ${media > a.limite ? 'neg' : ''}">${E.fmtH(media)}</td></tr>`;
   }).join('');
   const fn = (d) => (ctx.funcionamento[d] || E.FUNC_PADRAO[d]);
   const corpo = `
@@ -1358,9 +1360,9 @@ async function telaEscala(mk) {
   <div class="navdata"><a class="btn ic" href="#/escala/${somaMes(mk, -1)}">‹</a><b>Escala de ${nomeMes(mk)}</b><a class="btn ic" href="#/escala/${somaMes(mk, 1)}">›</a></div>
   <section class="card"><h3>Sábados do mês <small>toque no nome para marcar quem trabalha</small></h3>
     ${sabados || '<p class="mini">Sem sábados.</p>'}
-    <p class="mini">Sábados no ano: ${pessoas.map((p) => `${esc(p.nome.split(' ')[0])} ${contAno[p.id] || 0}`).join(' · ')}. Quem trabalha no sábado folga na semana seguinte, no dia escolhido na ficha.</p>
+    <p class="mini">Sábados no ano: ${pessoas.map((p) => `${esc(p.nome.split(' ')[0])} ${contAno[p.id] || 0}`).join(' · ')}. Quem trabalha no sábado folga ${ctx.folgaRegra === 'seguinte' ? 'na semana seguinte' : 'na mesma semana'}, no dia escolhido na ficha.</p>
   </section>
-  <section class="card"><h3>Folgas do mês <small>registradas automaticamente na semana seguinte ao sábado trabalhado</small></h3>
+  <section class="card"><h3>Folgas do mês <small>registradas automaticamente pelo sábado trabalhado (${ctx.folgaRegra === 'seguinte' ? 'na semana seguinte' : 'na mesma semana'})</small></h3>
     ${(() => {
       const [yy, mm] = mk.split('-').map(Number), ult = new Date(yy, mm, 0).getDate(), linhas = [];
       for (let d = 1; d <= ult; d++) {
@@ -1368,7 +1370,7 @@ async function telaEscala(mk) {
         const quem = pessoas.filter((p) => E.folgaAposSabado(p, iso, ctx));
         if (!quem.length) continue;
         const cobre = pessoas.filter((p) => !quem.includes(p) && E.diaDe(p, iso, ctx).motivo === 'cobertura').map((p) => p.nome.split(' ')[0]);
-        linhas.push(`<tr><td>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(iso + 'T12:00').getDay()]} ${iso.slice(8)}/${iso.slice(5, 7)}</td><td><b>${esc(quem.map((p) => p.nome.split(' ')[0]).join(', '))}</b><small>sábado ${E.sabadoAnterior(iso).slice(8)}/${E.sabadoAnterior(iso).slice(5, 7)}</small></td><td>${cobre.length ? esc(cobre.join(', ')) : '—'}</td></tr>`);
+        linhas.push(`<tr><td>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(iso + 'T12:00').getDay()]} ${iso.slice(8)}/${iso.slice(5, 7)}</td><td><b>${esc(quem.map((p) => p.nome.split(' ')[0]).join(', '))}</b><small>sábado ${E.sabadoDaFolga(iso, ctx).slice(8)}/${E.sabadoDaFolga(iso, ctx).slice(5, 7)}</small></td><td>${cobre.length ? esc(cobre.join(', ')) : '—'}</td></tr>`);
       }
       return linhas.length ? `<div class="rola"><table class="tab"><thead><tr><th>Dia</th><th>Folga</th><th>Cobre</th></tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : `<p class="mini">${mk < ctx.desde.slice(0, 7) ? `As folgas pelo sábado começam junto com a escala, em ${dataBR(ctx.desde)}.` : 'Nenhuma folga de sábado neste mês (marque quem trabalha nos sábados).'}</p>`;
     })()}
@@ -1386,6 +1388,14 @@ async function telaEscala(mk) {
     ${E.DIAS.map(([d, n]) => `<tr><td>${n}</td><td><input type="time" class="hora-in" data-esc-fn="${d}" data-i="0" value="${fn(d)[0]}"></td><td><input type="time" class="hora-in" data-esc-fn="${d}" data-i="1" value="${fn(d)[1]}"></td></tr>`).join('')}
     </tbody></table></div>
     <p class="mini">A escala vale a partir de <input type="date" data-esc-desde="1" value="${ctx.desde}" class="hora-in" style="width:8.5rem">; antes disso não há rodízio nem folga de sábado.</p>
+    <h4>Lei do fim da 6x1 (EC 141/2026)</h4>
+    <div class="grade-folha">
+      <label>Jornada de 42h a partir de<input type="date" data-esc-lei="lei42" value="${ctx.lei42 || E.LEI42_PADRAO}"></label>
+      <label>Jornada de 40h a partir de<input type="date" data-esc-lei="lei40" value="${ctx.lei40 || E.LEI40_PADRAO}"></label>
+      <label>Folga de quem trabalha no sábado<select data-esc-lei="folgaRegra"><option value="mesma" ${ctx.folgaRegra !== 'seguinte' ? 'selected' : ''}>na mesma semana (padrão da lei)</option><option value="seguinte" ${ctx.folgaRegra === 'seguinte' ? 'selected' : ''}>na semana seguinte (só com acordo coletivo)</option></select></label>
+    </div>
+    <button class="btn link" data-act="escAjustar42">Ajustar os horários do cadastro para 42h (8h24 por dia, de seg a sex)</button>
+    <p class="mini">A lei exige 2 folgas por semana; compensar a folga na semana seguinte só é permitido com acordo ou convenção coletiva, dentro do mesmo mês.</p>
   </section>
   <section class="card"><h3>Rodízio dos sábados de ${ano}</h3>
     <p class="mini">Gera os sábados do ano inteiro, em ordem, a partir da data de início, pulando os sábados em que não abrimos. Depois é só ajustar mês a mês.</p>
@@ -2187,6 +2197,21 @@ $app.addEventListener('click', async (ev) => {
     case 'removerSocio': if (confirm(`Remover o acesso de ${el.dataset.email}?`)) { await S.store.del('socios', el.dataset.email); toast('Acesso removido'); montarSocios(); } break;
     case 'extraTudo': await definirExtra(el.dataset.f, el.dataset.dia, Number(el.dataset.max) || 0); break;
     case 'ferDel': if (confirm('Apagar estas férias?')) { const f = S.funcs.find((x) => x.id === el.dataset.f); f.ferias = (f.ferias || []).filter((v) => v.id !== el.dataset.id); await salvarFunc(f); agendarPortal(); telaFerias(); } break;
+    case 'escAjustar42': {
+      if (!confirm('Ajustar os horários de seg a sex de cada funcionário para 8h24 de trabalho (42h na semana)? Quem fecha o estacionamento entra mais tarde; os demais saem mais cedo. Você pode corrigir na ficha depois.')) break;
+      const ce = cfgEscala(); let n = 0;
+      for (const f of S.funcs.filter((x) => x.ativo !== false)) {
+        const dias = JSON.parse(JSON.stringify(E.diasDoCadastro(f.horario))); let mudou = false;
+        for (let d = 1; d <= 5; d++) {
+          const x = dias[d], t = E.turno(x); if (!t || t.trab <= 504) continue;
+          const corta = t.trab - 504, fn = E.funcionamento(ce, d);
+          if (fn && t.s >= fn[1]) x.e = E.mh(t.e + corta); else x.s = E.mh(t.s - corta);
+          mudou = true;
+        }
+        if (mudou) { f.horario = { ...(f.horario || {}), dias }; await salvarFunc(f); n++; }
+      }
+      agendarPortal(); toast(n ? `Horários ajustados para ${n} funcionário(s)` : 'Ninguém passava de 8h24 por dia'); telaEscala(S.ctxEscala); break;
+    }
     case 'escSemana': S.semEsc = el.dataset.d; telaEscala(S.ctxEscala); break;
     case 'escGerar': {
       const marcados = [...document.querySelectorAll('.esc-rod:checked')].map((x) => x.value), ano = el.dataset.ano, ce = cfgEscala();
@@ -2491,6 +2516,7 @@ $app.addEventListener('change', async (ev) => {
     const ce = cfgEscala(), d = el.dataset.escFn, cur = [...(ce.funcionamento[d] || E.FUNC_PADRAO[d])];
     cur[+el.dataset.i] = el.value; ce.funcionamento[d] = cur; S.cfg.escala = ce; await salvarCfg(); agendarPortal(); status('Salvo ✓'); redesenhar(() => telaEscala(S.ctxEscala)); return;
   }
+  if (el.dataset.escLei) { const ce = cfgEscala(); ce[el.dataset.escLei] = el.value; S.cfg.escala = ce; await salvarCfg(); agendarPortal(); status('Salvo ✓'); telaEscala(S.ctxEscala); return; }
   if (el.dataset.escDesde) { const ce = cfgEscala(); ce.desde = el.value || E.DESDE_PADRAO; S.cfg.escala = ce; await salvarCfg(); agendarPortal(); toast('Salvo'); telaEscala(S.ctxEscala); return; }
   if (el.dataset.socioEdita) { const id = el.dataset.socioEdita, x = await S.store.get('socios', id); await S.store.set('socios', id, { ...(x || {}), podeEditar: el.checked }); toast(el.checked ? 'Edição liberada' : 'Agora só visualização'); return; }
   if (el.dataset.fer) {
@@ -2500,7 +2526,7 @@ $app.addEventListener('change', async (ev) => {
   }
   if (el.dataset.pontoCfg) {
     const k = el.dataset.pontoCfg, loc = await localTrabalho(), v = num(el.value);
-    loc[k] = k === 'raio' ? Math.max(30, v || 150) : Math.max(0, v); await S.store.set('config', 'local', loc); toast('Salvo'); return;
+    loc[k] = k === 'raio' ? Math.max(30, v || 150) : k === 'divisor' ? (v || 220) : Math.max(0, v); await S.store.set('config', 'local', loc); toast('Salvo'); return;
   }
   if (el.dataset.pm) {
     const fid = el.dataset.pm, dia = el.dataset.dia, id = el.dataset.id;
