@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.31.2';
+const VERSAO = '2.32.0';
 const $app = document.getElementById('app');
 const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -995,6 +995,13 @@ service cloud.firestore {
     match /comunicadosArq/{id} {
       allow read: if veComunicado(resource.data);
     }
+    // confirmação de leitura: o funcionário só registra a própria, com a hora do servidor
+    match /comunicadosLidos/{id} {
+      allow create, update: if request.resource.data.fid is string
+        && funcionario(request.resource.data.fid)
+        && id == request.resource.data.com + '_' + request.resource.data.fid
+        && request.resource.data.em == request.time;
+    }
     match /ponto/{fid}/marcas/{m} {
       allow read: if funcionario(fid);
       // só marca o horário de agora (do servidor), não edita nem apaga
@@ -1294,7 +1301,7 @@ async function telaFuncionario(msg) {
   const naoLidos = coms.filter((c) => !lidos.has(c.id)).length;
   const quando = (c) => c.publicadoEm || c.criado, limiteNovo = new Date(Date.now() - 3 * 864e5).toISOString();
   const recentes = coms.filter((c) => quando(c) >= limiteNovo), antigos = coms.filter((c) => quando(c) < limiteNovo);
-  const linhaCom = (c) => `<button class="com-linha ${lidos.has(c.id) ? '' : 'novo'}" data-act="comAbrirFunc" data-id="${c.id}" data-partes="${c.partes}" data-arq="${esc(c.nomeArq || '')}"><span><b>${esc(c.titulo)}</b>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>${dataBR(quando(c).slice(0, 10))}${lidos.has(c.id) ? '' : ' · <em>novo</em>'}</small></span><i>📄</i></button>`;
+  const linhaCom = (c) => `<button class="com-linha ${lidos.has(c.id) ? '' : 'novo'}" data-act="comAbrirFunc" data-id="${c.id}" data-partes="${c.partes}" data-arq="${esc(c.nomeArq || '')}"><span><b>${esc(c.titulo)}</b>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>${new Date(quando(c)).toLocaleDateString('pt-BR')}${lidos.has(c.id) ? '' : ' · <em>novo</em>'}</small></span><i>📄</i></button>`;
   const blocoComsNovos = recentes.length ? `<section class="card com-func com-destaque" id="comunicados-novos"><h3>📢 Comunicado${recentes.length > 1 ? 's' : ''} novo${recentes.length > 1 ? 's' : ''}</h3>${recentes.map(linhaCom).join('')}</section>` : '';
   const blocoComs = `<section class="card com-func" id="comunicados"><h3>📢 Comunicados</h3>${antigos.length ? antigos.map(linhaCom).join('') : `<p class="mini">${recentes.length ? 'Os comunicados novos estão lá em cima, logo abaixo do ponto.' : 'Nenhum comunicado no momento.'}</p>`}</section>`;
   $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></span></div><span class="topo-dir"><a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
@@ -1474,12 +1481,19 @@ const PARTE_COM = 700000; // caracteres base64 por documento (limite do Firestor
 async function telaComunicados() {
   const funcs = S.funcs.filter((f) => f.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome));
   const lista = (await S.store.list('comunicados').catch(() => [])).sort((a, b) => (a.criado < b.criado ? 1 : -1));
+  if (!S.acessos) S.acessos = await S.store.list('equipeAcesso').catch(() => []);
+  const lidos = {}; for (const l of await S.store.list('comunicadosLidos').catch(() => [])) (lidos[l.com] = lidos[l.com] || {})[l.fid] = typeof l.em === 'number' ? l.em : l.em && l.em.toMillis ? l.em.toMillis() : 0;
+  const comAcesso = new Set(S.acessos.map((a) => a.funcId));
+  const alvo = (c) => funcs.filter((f) => (c.todos || (c.para || []).includes(f.id)) && (!comAcesso.size || comAcesso.has(f.id)));
+  const hora = (ms) => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às') : '';
+  const leituras = (c) => { const a = alvo(c), l = lidos[c.id] || {}; return { a, l, n: a.filter((f) => l[f.id]).length }; };
   const nome = (id) => ((S.funcs.find((x) => x.id === id) || {}).nome || '?').split(' ')[0];
   const destinos = (c, pref) => `<label class="chk"><input type="checkbox" name="todos" ${!c || c.todos ? 'checked' : ''} data-act="comTodos"> <b>Todos</b></label>
     ${funcs.map((f) => `<label class="chk"><input type="checkbox" name="para" value="${f.id}" ${c && !c.todos && (c.para || []).includes(f.id) ? 'checked' : ''} ${!c || c.todos ? 'disabled' : ''}> ${esc(f.nome.split(' ')[0])}</label>`).join('')}`;
   const kb = (n) => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.round(n / 1e3) + ' KB';
   const cards = lista.map((c) => `<details class="card com-item ${c.publicado ? '' : 'oculto'}">
-      <summary><span>${c.publicado ? '🟢' : '⚪'} <b>${esc(c.titulo)}</b></span><small>${dataBR(c.criado.slice(0, 10))} · ${c.publicado ? (c.todos ? 'todos' : (c.para || []).map(nome).join(', ') || 'ninguém') : 'oculto'}</small></summary>
+      <summary><span>${c.publicado ? '🟢' : '⚪'} <b>${esc(c.titulo)}</b></span><small>${new Date(c.criado).toLocaleDateString('pt-BR')} · ${c.publicado ? (c.todos ? 'todos' : (c.para || []).map(nome).join(', ') || 'ninguém') : 'oculto'}${c.publicado ? (() => { const r = leituras(c); return ` · 👁 <b>${r.n} de ${r.a.length}</b> abriram`; })() : ''}</small></summary>
+      ${c.publicado ? (() => { const r = leituras(c); return `<div class="com-leit"><b>Quem abriu</b>${r.a.map((f) => `<div class="${r.l[f.id] ? 'ok' : 'nao'}"><span>${r.l[f.id] ? '✅' : '⏳'} ${esc(f.nome.split(' ')[0])}</span><small>${r.l[f.id] ? 'abriu em ' + hora(r.l[f.id]) : 'ainda não abriu'}</small></div>`).join('') || '<p class="mini">Ninguém com acesso ao app entre os destinatários.</p>'}</div>`; })() : ''}
       <form class="fComEdit" data-id="${c.id}">
         <label>Título <input name="titulo" value="${esc(c.titulo)}" required></label>
         <label>Descrição (opcional) <input name="descricao" value="${esc(c.descricao || '')}"></label>
@@ -2364,7 +2378,11 @@ $app.addEventListener('click', async (ev) => {
     }
     case 'baterPonto': await baterPonto(el.dataset.tipo, el); break;
     case 'comIr': ev.preventDefault(); (document.getElementById('comunicados-novos') || document.getElementById('comunicados')).scrollIntoView({ behavior: 'smooth' }); break;
-    case 'comAbrirFunc': { await abrirComunicado(el.dataset.id, Number(el.dataset.partes), el.dataset.arq, el); el.classList.remove('novo'); const em = el.querySelector('em'); if (em) em.parentNode.innerHTML = em.parentNode.innerHTML.replace(' · <em>novo</em>', ''); const b = document.querySelector('.com-ic em'); if (b) { const n = Number(b.textContent) - 1; if (n > 0) b.textContent = n; else b.remove(); } break; }
+    case 'comAbrirFunc': { await abrirComunicado(el.dataset.id, Number(el.dataset.partes), el.dataset.arq, el);
+      try {
+        const av = new Set(JSON.parse(localStorage.getItem('anita.comAvisados') || '[]'));
+        if (!av.has(el.dataset.id) && S.perfil && S.perfil.funcId) { await S.store.marcarLido(el.dataset.id, S.perfil.funcId); av.add(el.dataset.id); localStorage.setItem('anita.comAvisados', JSON.stringify([...av])); }
+      } catch (e) { /* confirmação de leitura fica para a próxima abertura */ } el.classList.remove('novo'); const em = el.querySelector('em'); if (em) em.parentNode.innerHTML = em.parentNode.innerHTML.replace(' · <em>novo</em>', ''); const b = document.querySelector('.com-ic em'); if (b) { const n = Number(b.textContent) - 1; if (n > 0) b.textContent = n; else b.remove(); } break; }
     case 'comAbrir': { const c = await S.store.get('comunicados', el.dataset.id); if (c) await abrirComunicado(el.dataset.id, c.partes, c.nomeArq, el); break; }
     case 'comTodos': el.closest('fieldset').querySelectorAll('[name=para]').forEach((x) => { x.disabled = el.checked; if (el.checked) x.checked = false; }); break;
     case 'comExcluir': { const c = await S.store.get('comunicados', el.dataset.id); if (!c || !confirm(`Excluir o comunicado "${c.titulo}"?`)) break; for (let i = 0; i < (c.partes || 0); i++) await S.store.del('comunicadosArq', `${el.dataset.id}_${i}`); await S.store.del('comunicados', el.dataset.id); agendarPortal(); toast('Comunicado excluído'); telaComunicados(); break; }

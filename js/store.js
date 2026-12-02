@@ -34,6 +34,7 @@ class LocalStore {
   _pk(fid) { return `${LS_PREFIX}ponto/${fid}`; }
   _pl(fid) { try { return JSON.parse(localStorage.getItem(this._pk(fid)) || '[]'); } catch { return []; } }
   async addPonto(fid, data, ts) { const l = this._pl(fid); const m = { ...limpa(data), id: 'p' + Date.now() + Math.random().toString(36).slice(2, 6), ts: ts ? +ts : Date.now() }; l.push(m); localStorage.setItem(this._pk(fid), JSON.stringify(l)); return m; }
+  async marcarLido(com, fid) { localStorage.setItem(`${LS_PREFIX}comunicadosLidos/${com}_${fid}`, JSON.stringify({ com, fid, em: Date.now() })); }
   async listPonto(fid, de, ate) { return this._pl(fid).filter((m) => m.dia >= de && m.dia <= ate).sort((a, b) => a.ts - b.ts); }
   async updPonto(fid, id, data, ts) { localStorage.setItem(this._pk(fid), JSON.stringify(this._pl(fid).map((m) => (m.id === id ? { ...m, ...limpa(data), ts: ts ? +ts : m.ts } : m)))); }
   async delPonto(fid, id) { localStorage.setItem(this._pk(fid), JSON.stringify(this._pl(fid).filter((m) => m.id !== id))); }
@@ -84,6 +85,10 @@ class FirebaseStore {
       const r = await fs.addDoc(fs.collection(this.db, 'ponto', fid, 'marcas'), { ...limpa(data), ts: ts ? fs.Timestamp.fromDate(new Date(+ts)) : fs.serverTimestamp() });
       return { id: r.id, ...data, ts: ts ? +ts : Date.now() };
     });
+  }
+  async marcarLido(com, fid) {
+    const fs = this.fs;
+    return this._('gravar', `comunicadosLidos/${com}_${fid}`, () => fs.setDoc(fs.doc(this.db, 'comunicadosLidos', `${com}_${fid}`), { com, fid, em: fs.serverTimestamp() }));
   }
   async listPonto(fid, de, ate) {
     const fs = this.fs;
