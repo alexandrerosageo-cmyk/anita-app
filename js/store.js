@@ -46,7 +46,7 @@ class LocalStore {
   async updPonto(fid, id, data, ts) { localStorage.setItem(this._pk(fid), JSON.stringify(this._pl(fid).map((m) => (m.id === id ? { ...m, ...limpa(data), ts: ts ? +ts : m.ts } : m)))); }
   async delPonto(fid, id) { localStorage.setItem(this._pk(fid), JSON.stringify(this._pl(fid).filter((m) => m.id !== id))); }
   async perfilSocio() { try { return JSON.parse(localStorage.getItem('anita.localSocio') || 'null'); } catch { return null; } }
-  async perfil() { const f = localStorage.getItem('anita.localFunc'); return f ? { funcId: f, nome: localStorage.getItem('anita.localFuncNome') || '', nf: localStorage.getItem('anita.localFuncNF') === '1' } : null; }
+  async perfil() { const f = localStorage.getItem('anita.localFunc'); return f ? { funcId: f, nome: localStorage.getItem('anita.localFuncNome') || '', nf: localStorage.getItem('anita.localFuncNF') === '1', compras: localStorage.getItem('anita.localFuncCP') === '1' } : null; }
   async criarAcesso(email) { return 'local-' + email.split('@')[0]; }
   async trocarSenha() {}
 }

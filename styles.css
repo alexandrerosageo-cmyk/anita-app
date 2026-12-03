@@ -444,3 +444,12 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .nf-resumo div { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: .6rem .75rem; }
 .nf-resumo div.alerta { border-color: #f0a91b; background: #fff8e6; }
 .nf-resumo b { display: block; font-size: 1.4rem; } .nf-resumo span { font-size: .8rem; color: #555; }
+/* lista de compras */
+.cp-item { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .45rem .6rem; border: 1px solid #dde3ea; border-radius: 8px; margin: .35rem 0; background: #fff; }
+.cp-item small { display: block; color: #666; font-size: .78rem; }
+.cp-item em { font-style: normal; background: #d33; color: #fff; border-radius: 99px; padding: 0 .45rem; font-size: .72rem; font-weight: 700; }
+.cp-item.urg { border-color: #d33; background: #fff5f5; }
+.cp-item.ok { background: #f2faf4; border-color: #cfe9d8; }
+.cp-bloco { border-bottom: 1px dashed #dde3ea; padding-bottom: .5rem; margin-bottom: .5rem; }
+.cp-bloco .fEntrega { gap: .35rem; flex-wrap: wrap; }
+.tab-rol { overflow-x: auto; }
