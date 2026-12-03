@@ -465,3 +465,15 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .cp-add2 label.chk { display: inline-flex !important; align-items: center; gap: .35rem; margin: 0 !important; color: #b42318; }
 .cp-add2 label.chk input { width: auto; } .cp-add2 .btn { min-width: 7rem; }
 .cp-rasc { border-top: 1px dashed #ccd3db; padding-top: .4rem; margin-bottom: .4rem; }
+.cp-lista .nf-cab small { color: #666; }
+.cp-tab { margin: .5rem 0; }
+.cp-tr { display: grid; grid-template-columns: 1.6rem 1fr 1fr 1.6rem; grid-template-areas: "ent nome nome x" ". qtd un val" ". falta falta falta"; gap: .3rem .4rem; align-items: center; padding: .5rem .1rem; border-top: 1px solid #eef1f4; position: relative; }
+.cp-tr .cp-ent { grid-area: ent; width: 1.3rem; height: 1.3rem; } .cp-tr .cp-nome { grid-area: nome; font-weight: 600; } .cp-tr .cp-x { grid-area: x; }
+.cp-tr .cp-qtd { grid-area: qtd; } .cp-tr .cp-un { grid-area: un; } .cp-tr .cp-val { grid-area: val; }
+.cp-tr { grid-template-columns: 1.6rem 1.2fr .8fr 1fr; grid-template-areas: "ent nome nome nome" ". qtd un val" ". falta falta x"; }
+.cp-tr input { padding: .35rem .45rem; font-size: .9rem; }
+.cp-falta { grid-area: falta; display: inline-flex; align-items: center; gap: .3rem; font-size: .8rem; color: #555; } .cp-falta input { width: auto; }
+.cp-tr.urg .cp-nome { border-color: #d33; background: #fff5f5; }
+.cp-tr em { position: absolute; right: .3rem; top: .15rem; font-style: normal; background: #d33; color: #fff; border-radius: 99px; padding: 0 .4rem; font-size: .62rem; font-weight: 700; }
+.cp-parc { position: absolute; right: 4.3rem; top: .15rem; font-style: normal; font-size: .7rem; color: #8a5a00; background: #fff4d6; border-radius: 99px; padding: 0 .4rem; }
+.cp-fim { align-items: end; gap: .5rem; } .cp-fim label { flex: 1; } .cp-fim .btn.grande { margin-top: 0; flex: 2; }

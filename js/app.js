@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.36.0';
+const VERSAO = '2.37.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1057,7 +1057,6 @@ service cloud.firestore {
         && request.resource.data.solicitante == acesso().funcId
         && request.resource.data.status == 'pedido'
         && request.resource.data.criado == request.time;
-      allow delete: if podeCompras() && resource.data.solicitante == acesso().funcId && resource.data.status == 'pedido';
     }
     match /ponto/{fid}/marcas/{m} {
       allow read: if funcionario(fid);
@@ -1953,7 +1952,7 @@ function blocoComprasFunc(compras, portal) {
   return `<section class="card nf-func" id="compras">
     <h3>🛒 Lista de compras</h3>
     <details class="nf-nova" ${S.cpFormAberto ? 'open' : ''}><summary class="btn">＋ Pedir produto</summary>${(S.cpProdutos = (portal && portal.produtos) || PRODUTOS_PADRAO, S.cpNaLista = abertos.map((c) => c.item), formCompraHTML(S.cpProdutos, S.cpNaLista))}</details>
-    ${abertos.length ? `<h4>Na lista (${abertos.length})</h4>${abertos.map((c) => linhaPedido(c, c.solicitante === pf.funcId ? `<button class="btn link mini" data-act="cpTirar" data-id="${c.id}">tirar</button>` : '')).join('')}` : '<p class="mini">Nada na lista agora.</p>'}
+    ${abertos.length ? `<h4>Na lista (${abertos.length})</h4>${abertos.map((c) => linhaPedido(c)).join('')}` : '<p class="mini">Nada na lista agora.</p>'}
     ${entregues.length ? `<h4>Entregues nos últimos 30 dias</h4>${entregues.map((c) => `<div class="cp-item ok"><span><b>${esc(c.item)}</b> · ${qtdBR(c.entregue.qtd)}${unDe(c)}<small>entregue em ${dataBR(c.entregue.em)}</small></span></div>`).join('')}` : ''}
     <p class="mini">Confira a lista antes de pedir, para não repetir o que um colega já pediu.</p>
   </section>`;
@@ -1964,6 +1963,12 @@ function ligarComprasFunc() {
 }
 
 // --- painel do administrador (#/compras) ---
+// guarda o que já foi digitado nas listas antes de redesenhar a tela (incluir/tirar produto)
+function guardarTelaCompras() {
+  S.cpTela = {};
+  document.querySelectorAll('.cp-tr').forEach((tr) => { S.cpTela[tr.dataset.id] = { q: tr.querySelector('.cp-qtd').value, v: tr.querySelector('.cp-val').value, e: tr.querySelector('.cp-ent').checked, f: tr.querySelector('.cp-segue').checked }; });
+  const d = document.querySelector('.cp-data'); if (d) S.cpTela._data = d.value;
+}
 async function telaComprasAdmin() {
   const compras = await S.store.list('compras').catch(() => []);
   S.cpCache = compras;
@@ -1983,6 +1988,28 @@ async function telaComprasAdmin() {
   const gastoMes = (mk) => entregues.filter((c) => (c.entregue.em || '').slice(0, 7) === mk).reduce((a, c) => a + (Number(c.entregue.valor) || 0), 0);
   const hist = entregues.slice().sort((a, b) => (b.entregue.em || '').localeCompare(a.entregue.em || '') || msDe(b.criado) - msDe(a.criado)).slice(0, 40);
   const funcsAc = S.acessos.map((a) => ({ a, f: S.funcs.find((x) => x.id === a.funcId) })).filter((x) => x.f);
+  // listas enviadas (cada envio do funcionário é uma lista; pedidos antigos sem lista ficam sozinhos)
+  const grupos = {};
+  for (const c of abertos) (grupos[c.lote || c.id] = grupos[c.lote || c.id] || []).push(c);
+  const listas = Object.entries(grupos).map(([k, itens]) => ({ k, itens: itens.sort((a, b) => (b.urgente - a.urgente) || a.item.localeCompare(b.item, 'pt-BR')), c0: itens[0] })).sort((a, b) => msDe(a.c0.criado) - msDe(b.c0.criado));
+  const ro = S.leitura ? 'disabled' : '';
+  const cardLista = (l) => `<section class="card cp-lista" data-lote="${esc(l.k)}">
+    <div class="nf-cab"><b>Lista de ${esc(l.c0.solicitanteNome || '?')}</b><small>${horaBR(l.c0.criado)}</small></div>
+    ${l.c0.obs ? `<p class="mini">“${esc(l.c0.obs)}”</p>` : ''}
+    <div class="cp-tab">
+    ${l.itens.map((c) => `<div class="cp-tr ${c.urgente ? 'urg' : ''}" data-id="${c.id}">
+      <input type="checkbox" class="cp-ent" ${ro} aria-label="entregar">
+      <input class="cp-nome" value="${esc(c.item)}" data-act-edit="item" ${ro}>${c.urgente ? '<em>urgente</em>' : ''}${c.parcial ? '<i class="cp-parc">resto</i>' : ''}
+      <input class="cp-qtd" inputmode="decimal" placeholder="qtd entregue" ${ro}>
+      <input class="cp-un" value="${esc(c.un || '')}" data-act-edit="un" ${ro}>
+      <input class="cp-val" inputmode="decimal" placeholder="R$ pago" ${ro}>
+      <label class="cp-falta"><input type="checkbox" class="cp-segue" ${ro}> ainda falta</label>
+      ${S.leitura ? '<span></span>' : `<button class="btn link mini perigo cp-x" data-act="cpCancelar" data-id="${c.id}" title="tirar da lista">×</button>`}
+    </div>`).join('')}</div>
+    ${S.leitura ? '' : `<div class="cp-add"><select class="cp-novo"><option value="">incluir produto na lista…</option>${ordemAlfa(produtos).map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}</option>`).join('')}</select><button class="btn" data-act="cpAdmIncluir">Incluir</button></div>
+    <div class="linha livre cp-fim"><label>Entregue em <input type="date" class="cp-data" value="${hojeISO()}"></label><button class="btn grande" data-act="cpEntregar">Registrar entrega dos marcados</button></div>
+    <p class="mini">Pode entregar em etapas: marque só o que está levando agora, com a quantidade. O que não for marcado continua na lista. Levou só uma parte de um produto? Marque "ainda falta" e ele continua na lista.</p>`}
+  </section>`;
   const formEntrega = (c) => `<form class="fEntrega linha livre" data-id="${c ? c.id : ''}">
       ${c ? '' : `<select name="item" required><option value="">produto…</option>${ordemAlfa(produtos).map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}</option>`).join('')}</select>`}
       <input name="qtd" inputmode="decimal" required placeholder="qtd${c && c.un ? ' (' + esc(c.un) + ')' : ''}" style="max-width:5.5rem">
@@ -1991,10 +2018,8 @@ async function telaComprasAdmin() {
       <input name="valor" inputmode="decimal" placeholder="R$ pago (opc.)" style="max-width:8rem">
       <button class="btn">${c ? 'Entreguei' : 'Registrar'}</button></form>`;
   const corpo = `<a class="btn link" href="#/equipe">‹ Equipe</a>
-  <section class="card"><h3>🛒 Pedidos em aberto <small>${abertos.length}</small></h3>
-    ${abertos.length ? abertos.map((c) => `<div class="cp-bloco">${linhaPedido(c, `<button class="btn link mini" data-act="cpCancelar" data-id="${c.id}">cancelar</button>`)}${S.leitura ? '' : formEntrega(c)}</div>`).join('') : '<p class="mini">Nenhum pedido em aberto.</p>'}
-    <p class="mini">Ao entregar, registre a quantidade que levou, a data e, se quiser, o valor pago: assim o controle mostra o consumo e o gasto.</p>
-  </section>
+  <h3>🛒 Listas em aberto <small>${abertos.length} produto${abertos.length === 1 ? '' : 's'}</small></h3>
+  ${listas.length ? listas.map(cardLista).join('') : '<section class="card"><p class="mini">Nenhuma lista em aberto.</p></section>'}
   ${S.leitura ? '' : `<section class="card"><h3>Registrar entrega sem pedido</h3>${formEntrega(null)}</section>`}
   <section class="card"><h3>Consumo dos últimos 6 meses</h3>
     ${linhasCons.length ? `<div class="tab-rol"><table class="tab"><thead><tr><th>Produto</th>${mks.map((mk) => `<th>${nomeMes(mk).slice(0, 3)}</th>`).join('')}<th>Média/mês</th><th>Gasto</th></tr></thead><tbody>
@@ -2014,6 +2039,17 @@ async function telaComprasAdmin() {
     <button class="btn link" data-act="cpProdAdd">＋ produto</button> <button class="btn" data-act="cpProdSalvar">Salvar produtos</button>
   </details></section>`;
   $app.innerHTML = moldura(corpo, 'Lista de compras');
+  // edição da lista: nome e unidade salvam ao sair do campo; digitar quantidade já marca "entregar"
+  document.querySelectorAll('.cp-tr').forEach((tr) => {
+    const c = S.cpCache.find((x) => x.id === tr.dataset.id);
+    const g = (S.cpTela || {})[tr.dataset.id];
+    if (g) { tr.querySelector('.cp-qtd').value = g.q; tr.querySelector('.cp-val').value = g.v; tr.querySelector('.cp-ent').checked = g.e; tr.querySelector('.cp-segue').checked = g.f; }
+    tr.querySelectorAll('[data-act-edit]').forEach((inp) => inp.onchange = async () => {
+      if (S.leitura || !c) return; const k = inp.dataset.actEdit, v = inp.value.trim(); if (!v && k === 'item') { inp.value = c.item; return; }
+      const { id, ...r } = c; r[k] = v; try { await S.store.set('compras', id, r); c[k] = v; toast('Lista atualizada'); } catch (e) { toast('Não consegui salvar: ' + e.message, true); }
+    });
+    const q = tr.querySelector('.cp-qtd'); q.oninput = () => { tr.querySelector('.cp-ent').checked = numBR(q.value) > 0; };
+  });
   document.querySelectorAll('.fEntrega').forEach((fm) => {
     if (fm.item) fm.item.onchange = () => { const o = fm.item.selectedOptions[0]; if (o) fm.un.value = o.dataset.un || ''; };
     fm.onsubmit = async (ev) => {
@@ -2939,8 +2975,34 @@ $app.addEventListener('click', async (ev) => {
     case 'cpIncluir': cpIncluir(); break;
     case 'cpOutro': { S.cpOutroAberto = true; const fm = document.getElementById('fCompra'); fm.outro.hidden = false; fm.item.value = ''; fm.outro.focus(); break; }
     case 'cpRascTirar': S.cpRascunho.splice(Number(el.dataset.i), 1); redesenharFormCompra(); break;
+    case 'cpAdmIncluir': {
+      const box = el.closest('.cp-lista'), sel = box.querySelector('.cp-novo'), o = sel.selectedOptions[0];
+      if (!sel.value) { toast('Escolha o produto', true); break; }
+      const ref = S.cpCache.find((x) => (x.lote || x.id) === box.dataset.lote) || {};
+      await S.store.setHora('compras', 'cp' + Date.now().toString(36), { item: sel.value, un: (o && o.dataset.un) || '', lote: box.dataset.lote, obs: ref.obs || '', solicitante: ref.solicitante || 'adm', solicitanteNome: ref.solicitanteNome || 'Administração', status: 'pedido', incluidoPor: 'adm' }, ['criado']);
+      toast(`${sel.value} incluído na lista`); guardarTelaCompras(); telaComprasAdmin(); break;
+    }
+    case 'cpEntregar': {
+      const box = el.closest('.cp-lista'), em = box.querySelector('.cp-data').value || hojeISO();
+      const marcados = [...box.querySelectorAll('.cp-tr')].filter((tr) => tr.querySelector('.cp-ent').checked);
+      if (!marcados.length) { toast('Marque o que está entregando', true); break; }
+      const semQtd = marcados.filter((tr) => !(numBR(tr.querySelector('.cp-qtd').value) > 0));
+      if (semQtd.length) { toast('Coloque a quantidade de: ' + semQtd.map((tr) => tr.querySelector('.cp-nome').value).join(', '), true); break; }
+      el.disabled = true;
+      try {
+        for (const tr of marcados) {
+          const c = S.cpCache.find((x) => x.id === tr.dataset.id), { id, ...r } = c, valor = numBR(tr.querySelector('.cp-val').value) || 0;
+          const item = tr.querySelector('.cp-nome').value.trim() || r.item, un = tr.querySelector('.cp-un').value.trim();
+          await S.store.set('compras', id, { ...r, item, un, status: 'entregue', entregue: { qtd: numBR(tr.querySelector('.cp-qtd').value), em, ...(valor > 0 ? { valor: C.r2(valor) } : {}) } });
+          // entrega parcial: o produto continua na lista para a próxima etapa
+          if (tr.querySelector('.cp-segue').checked) await S.store.setHora('compras', id + 'r' + Date.now().toString(36).slice(-4), { item, un, lote: r.lote || id, obs: r.obs || '', urgente: !!r.urgente, solicitante: r.solicitante, solicitanteNome: r.solicitanteNome, status: 'pedido', parcial: true }, ['criado']);
+        }
+        toast(marcados.length === 1 ? 'Entrega registrada' : `${marcados.length} entregas registradas`); S.cpTela = {}; telaComprasAdmin();
+      } catch (e) { el.disabled = false; toast('Não consegui salvar: ' + e.message, true); }
+      break;
+    }
     case 'cpTirar': if (confirm('Tirar este produto da lista?')) { try { await S.store.del('compras', el.dataset.id); telaFuncionario(); } catch (e) { toast('Não consegui tirar: ' + e.message, true); } } break;
-    case 'cpCancelar': { const c = S.cpCache.find((x) => x.id === el.dataset.id); if (c && confirm(`Cancelar o pedido de ${c.item}?`)) { const { id, ...r } = c; await S.store.set('compras', id, { ...r, status: 'cancelado' }); toast('Pedido cancelado'); telaComprasAdmin(); } break; }
+    case 'cpCancelar': { const c = S.cpCache.find((x) => x.id === el.dataset.id); if (c && confirm(`Tirar ${c.item} da lista?`)) { const { id, ...r } = c; await S.store.set('compras', id, { ...r, status: 'cancelado' }); toast('Tirado da lista'); guardarTelaCompras(); telaComprasAdmin(); } break; }
     case 'cpExcluir': if (confirm('Excluir este registro de entrega?')) { await S.store.del('compras', el.dataset.id); toast('Registro excluído'); telaComprasAdmin(); } break;
     case 'cpPode': { const a = S.acessos.find((x) => x.id === el.dataset.uid); if (!a) break; const { id, ...resto } = a; try { await S.store.set('equipeAcesso', id, { ...resto, compras: el.checked }); a.compras = el.checked; toast(el.checked ? 'Pode pedir compras (vale no próximo acesso ao app)' : 'Não pode mais pedir compras'); } catch (e) { el.checked = !el.checked; toast('Não consegui salvar: ' + e.message, true); } break; }
     case 'cpProdAdd': case 'cpProdDel': case 'cpProdSalvar': {
