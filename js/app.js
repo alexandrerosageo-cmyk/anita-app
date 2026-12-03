@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.35.1';
+const VERSAO = '2.35.2';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1883,6 +1883,7 @@ async function telaNFAdmin(mkSel) {
 // compras/{id}: pedido do funcionário (status 'pedido') → administrador compra e registra a entrega ('entregue')
 // entregas sem pedido também viram documentos 'entregue' (solicitante 'adm'); assim o consumo fica todo num lugar
 const PRODUTOS_PADRAO = [['Metacil', 'L'], ['Xampu automotivo', 'L'], ['Limpa-vidros', 'L'], ['Pretinho (pneu)', 'L'], ['Cera', 'L'], ['Silicone', 'L'], ['Desengraxante', 'L'], ['Flanela', 'un'], ['Pano de microfibra', 'un'], ['Esponja', 'un'], ['Aromatizante', 'un'], ['Saco de lixo', 'pct'], ['Papel toalha', 'pct']].map(([nome, un]) => ({ nome, un }));
+const ordemAlfa = (l) => l.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
 const produtosCfg = () => (S.cfg && S.cfg.produtos && S.cfg.produtos.length ? S.cfg.produtos : PRODUTOS_PADRAO);
 const qtdBR = (q) => String(Math.round((Number(q) || 0) * 100) / 100).replace('.', ',');
 const numBR = (t) => Number(String(t || '').replace(/\./g, '').replace(',', '.'));
@@ -1890,7 +1891,7 @@ const unDe = (c) => (c.un ? ' ' + esc(c.un) : '');
 
 function formCompraHTML(produtos) {
   return `<form id="fCompra" class="nf-form">
-    <label>Produto<select name="item" required><option value="">escolha…</option>${produtos.map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}${p.un ? ` (${esc(p.un)})` : ''}</option>`).join('')}<option value="__outro">Outro (escrever)</option></select></label>
+    <label>Produto<select name="item" required><option value="">escolha…</option>${ordemAlfa(produtos).map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}${p.un ? ` (${esc(p.un)})` : ''}</option>`).join('')}<option value="__outro">Outro (escrever)</option></select></label>
     <label class="cp-outro" hidden>Qual produto<input name="itemOutro"></label>
     <input type="hidden" name="un">
     <label>Observação (opcional)<input name="obs" placeholder="marca, tamanho, está acabando…"></label>
@@ -1956,7 +1957,7 @@ async function telaComprasAdmin() {
   const hist = entregues.slice().sort((a, b) => (b.entregue.em || '').localeCompare(a.entregue.em || '') || msDe(b.criado) - msDe(a.criado)).slice(0, 40);
   const funcsAc = S.acessos.map((a) => ({ a, f: S.funcs.find((x) => x.id === a.funcId) })).filter((x) => x.f);
   const formEntrega = (c) => `<form class="fEntrega linha livre" data-id="${c ? c.id : ''}">
-      ${c ? '' : `<select name="item" required><option value="">produto…</option>${produtos.map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}</option>`).join('')}</select>`}
+      ${c ? '' : `<select name="item" required><option value="">produto…</option>${ordemAlfa(produtos).map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}</option>`).join('')}</select>`}
       <input name="qtd" inputmode="decimal" required placeholder="qtd${c && c.un ? ' (' + esc(c.un) + ')' : ''}" style="max-width:5.5rem">
       <input name="un" placeholder="un." value="${c ? esc(c.un || '') : ''}" style="max-width:4rem">
       <input type="date" name="em" value="${hojeISO()}" required style="max-width:9.5rem">
