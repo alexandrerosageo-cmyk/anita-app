@@ -477,3 +477,8 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .cp-tr em { position: absolute; right: .3rem; top: .15rem; font-style: normal; background: #d33; color: #fff; border-radius: 99px; padding: 0 .4rem; font-size: .62rem; font-weight: 700; }
 .cp-parc { position: absolute; right: 4.3rem; top: .15rem; font-style: normal; font-size: .7rem; color: #8a5a00; background: #fff4d6; border-radius: 99px; padding: 0 .4rem; }
 .cp-fim { align-items: end; gap: .5rem; } .cp-fim label { flex: 1; } .cp-fim .btn.grande { margin-top: 0; flex: 2; }
+.cp-rasc-aviso { color: #8a5a00 !important; font-weight: 600; }
+.cp-hist { display: flex; justify-content: space-between; gap: .5rem; padding: .35rem 0; border-top: 1px solid #eef1f4; font-size: .9rem; }
+.cp-hist em { font-style: normal; background: #d33; color: #fff; border-radius: 99px; padding: 0 .4rem; font-size: .65rem; font-weight: 700; }
+.cp-hist small { color: #777; }
+.cp-st { white-space: nowrap; font-size: .8rem; } .cp-st.ok { color: #1d7a3e; } .cp-st.pend { color: #8a5a00; } .cp-st.canc { color: #999; }
