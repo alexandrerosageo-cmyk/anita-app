@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.35.0';
+const VERSAO = '2.35.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1892,10 +1892,11 @@ function formCompraHTML(produtos) {
   return `<form id="fCompra" class="nf-form">
     <label>Produto<select name="item" required><option value="">escolha…</option>${produtos.map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}${p.un ? ` (${esc(p.un)})` : ''}</option>`).join('')}<option value="__outro">Outro (escrever)</option></select></label>
     <label class="cp-outro" hidden>Qual produto<input name="itemOutro"></label>
-    <div class="duas-col"><label>Quantidade<input name="qtd" inputmode="decimal" required placeholder="ex.: 2"></label><label>Unidade<input name="un" placeholder="L, un, pct…"></label></div>
+    <input type="hidden" name="un">
     <label>Observação (opcional)<input name="obs" placeholder="marca, tamanho, está acabando…"></label>
     <label class="chk"><input type="checkbox" name="urgente"> <b>Urgente</b> (acabou ou acaba hoje)</label>
     <button class="btn grande">Adicionar à lista</button>
+    <p class="mini">Não precisa dizer a quantidade: quem compra decide.</p>
   </form>`;
 }
 function ligarFormCompra(quem, depois) {
@@ -1904,18 +1905,17 @@ function ligarFormCompra(quem, depois) {
   sel.onchange = () => { outro.hidden = sel.value !== '__outro'; const o = sel.selectedOptions[0]; if (o && o.dataset.un != null) fm.un.value = o.dataset.un; };
   fm.onsubmit = async (ev) => {
     ev.preventDefault(); if (S.leitura) return toast('Seu acesso é só de visualização', true);
-    const fd = new FormData(fm), item = sel.value === '__outro' ? String(fd.get('itemOutro') || '').trim() : sel.value, qtd = numBR(fd.get('qtd'));
+    const fd = new FormData(fm), item = sel.value === '__outro' ? String(fd.get('itemOutro') || '').trim() : sel.value;
     if (!item) return toast('Escolha o produto', true);
-    if (!(qtd > 0)) return toast('Confira a quantidade', true);
     const btn = fm.querySelector('button.grande'); btn.disabled = true;
     try {
       const id = 'cp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      await S.store.setHora('compras', id, { item, qtd, un: String(fd.get('un') || '').trim(), obs: String(fd.get('obs') || '').trim(), urgente: fd.get('urgente') === 'on', solicitante: quem.fid, solicitanteNome: quem.nome, status: 'pedido' }, ['criado']);
+      await S.store.setHora('compras', id, { item, un: sel.value === '__outro' ? '' : String(fd.get('un') || '').trim(), obs: String(fd.get('obs') || '').trim(), urgente: fd.get('urgente') === 'on', solicitante: quem.fid, solicitanteNome: quem.nome, status: 'pedido' }, ['criado']);
       toast(`${item} adicionado à lista`); depois();
     } catch (e) { btn.disabled = false; toast(ehPermissao(e) ? 'Seu acesso à lista de compras ainda não foi liberado. Avise o Alexandre.' : 'Não consegui salvar: ' + e.message, true); }
   };
 }
-const linhaPedido = (c, extra = '') => `<div class="cp-item ${c.urgente ? 'urg' : ''}"><span><b>${esc(c.item)}</b> · ${qtdBR(c.qtd)}${unDe(c)}${c.urgente ? ' <em>urgente</em>' : ''}<small>${esc(c.solicitanteNome || '')} · ${horaBR(c.criado)}${c.obs ? ' · ' + esc(c.obs) : ''}</small></span>${extra}</div>`;
+const linhaPedido = (c, extra = '') => `<div class="cp-item ${c.urgente ? 'urg' : ''}"><span><b>${esc(c.item)}</b>${c.qtd ? ` · ${qtdBR(c.qtd)}${unDe(c)}` : ''}${c.urgente ? ' <em>urgente</em>' : ''}<small>${esc(c.solicitanteNome || '')} · ${horaBR(c.criado)}${c.obs ? ' · ' + esc(c.obs) : ''}</small></span>${extra}</div>`;
 
 // --- bloco do funcionário ---
 function blocoComprasFunc(compras, portal) {
@@ -1957,15 +1957,15 @@ async function telaComprasAdmin() {
   const funcsAc = S.acessos.map((a) => ({ a, f: S.funcs.find((x) => x.id === a.funcId) })).filter((x) => x.f);
   const formEntrega = (c) => `<form class="fEntrega linha livre" data-id="${c ? c.id : ''}">
       ${c ? '' : `<select name="item" required><option value="">produto…</option>${produtos.map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}</option>`).join('')}</select>`}
-      <input name="qtd" inputmode="decimal" required placeholder="qtd" value="${c ? qtdBR(c.qtd) : ''}" style="max-width:4.5rem">
-      ${c ? '' : '<input name="un" placeholder="un." style="max-width:4rem">'}
+      <input name="qtd" inputmode="decimal" required placeholder="qtd${c && c.un ? ' (' + esc(c.un) + ')' : ''}" style="max-width:5.5rem">
+      <input name="un" placeholder="un." value="${c ? esc(c.un || '') : ''}" style="max-width:4rem">
       <input type="date" name="em" value="${hojeISO()}" required style="max-width:9.5rem">
       <input name="valor" inputmode="decimal" placeholder="R$ pago (opc.)" style="max-width:8rem">
       <button class="btn">${c ? 'Entreguei' : 'Registrar'}</button></form>`;
   const corpo = `<a class="btn link" href="#/equipe">‹ Equipe</a>
   <section class="card"><h3>🛒 Pedidos em aberto <small>${abertos.length}</small></h3>
     ${abertos.length ? abertos.map((c) => `<div class="cp-bloco">${linhaPedido(c, `<button class="btn link mini" data-act="cpCancelar" data-id="${c.id}">cancelar</button>`)}${S.leitura ? '' : formEntrega(c)}</div>`).join('') : '<p class="mini">Nenhum pedido em aberto.</p>'}
-    <p class="mini">Ao entregar, confira a quantidade (pode ser diferente da pedida), a data e, se quiser, o valor pago: assim o controle mostra o consumo e o gasto.</p>
+    <p class="mini">Ao entregar, registre a quantidade que levou, a data e, se quiser, o valor pago: assim o controle mostra o consumo e o gasto.</p>
   </section>
   ${S.leitura ? '' : `<section class="card"><h3>Registrar entrega sem pedido</h3>${formEntrega(null)}</section>`}
   <section class="card"><h3>Consumo dos últimos 6 meses</h3>
@@ -1996,7 +1996,7 @@ async function telaComprasAdmin() {
       try {
         if (fm.dataset.id) {
           const c = S.cpCache.find((x) => x.id === fm.dataset.id), { id, ...r } = c;
-          await S.store.set('compras', id, { ...r, status: 'entregue', entregue });
+          await S.store.set('compras', id, { ...r, un: String(fd.get('un') || r.un || '').trim(), status: 'entregue', entregue });
         } else {
           if (!fm.item.value) return toast('Escolha o produto', true);
           await S.store.setHora('compras', 'cp' + Date.now().toString(36), { item: fm.item.value, qtd, un: String(fd.get('un') || ''), solicitante: 'adm', solicitanteNome: 'Administração', status: 'entregue', entregue }, ['criado']);
