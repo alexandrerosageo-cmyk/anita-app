@@ -412,3 +412,35 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .com-leit > div { display: flex; justify-content: space-between; gap: .5rem; padding: .2rem 0; border-top: 1px solid #e6eaef; }
 .com-leit > div:first-of-type { border-top: 0; }
 .com-leit .nao small { color: #a35a00; } .com-leit .ok small { color: #1d7a3e; }
+/* notas fiscais */
+.nf-func .nf-nova > summary { list-style: none; display: block; text-align: center; margin: .4rem 0; }
+.nf-func .nf-nova > summary::-webkit-details-marker { display: none; }
+.nf-form label { display: block; margin: .45rem 0; }
+.nf-form input, .nf-form select { width: 100%; }
+.nf-form .duas-col { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.nf-alerta { background: #fff4d6; border-left: 5px solid #f0a91b; padding: .5rem .7rem; border-radius: 6px; font-weight: 700; margin: .3rem 0 .5rem; }
+.nf-card { border: 1px solid #dde3ea; border-radius: 10px; padding: .6rem .75rem; margin: .45rem 0; background: #fff; }
+.nf-card > summary { display: flex; justify-content: space-between; gap: .6rem; cursor: pointer; list-style: none; }
+.nf-card > summary::-webkit-details-marker { display: none; }
+.nf-card > summary small { display: block; color: #666; font-size: .78rem; font-weight: 400; }
+.nf-card > summary .r { text-align: right; white-space: nowrap; }
+.nf-card.pronta { border: 2px solid #1d7a3e; background: #f2faf4; }
+.nf-card.pronta > small { display: block; color: #555; margin: .15rem 0 .4rem; }
+.nf-cab { display: flex; justify-content: space-between; gap: .5rem; }
+.nf-dl { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem .8rem; margin: .6rem 0; }
+.nf-dl div { min-width: 0; } .nf-dl dt { font-size: .72rem; color: #777; text-transform: uppercase; letter-spacing: .02em; } .nf-dl dd { margin: 0; overflow-wrap: anywhere; }
+.nf-hist { margin: .5rem 0; padding-left: 1.1rem; font-size: .85rem; color: #444; }
+.nf-st { display: inline-block; font-size: .8rem; font-weight: 700; padding: .15rem .5rem; border-radius: 99px; background: #eef0f3; }
+.nf-st.st-pend { background: #fff4d6; color: #8a5a00; } .nf-st.st-emit { background: #e3eefc; color: #1d5fa8; } .nf-st.st-env { background: #e3f3e8; color: #1d7a3e; } .nf-st.st-canc { color: #999; }
+.nf-card.st-canc { opacity: .6; }
+.nf-ok { background: #e3f3e8; border-radius: 8px; padding: .55rem .75rem; margin: .5rem 0; }
+.nf-emitir form, .nf-card form.fEmitir { border-top: 1px dashed #ccd3db; margin-top: .6rem; padding-top: .5rem; }
+.fEmitir label { display: block; margin: .35rem 0; } .fEmitir input { width: 100%; }
+.abas-nf { display: flex; flex-wrap: wrap; gap: .35rem; margin: .6rem 0; }
+.abas-nf a { padding: .35rem .75rem; border-radius: 99px; background: #eef0f3; color: #333; text-decoration: none; font-size: .9rem; }
+.abas-nf a.ativo { background: #111; color: #fff; }
+.abas-nf a em { font-style: normal; background: #d33; color: #fff; border-radius: 99px; padding: 0 .4rem; margin-left: .25rem; font-size: .75rem; }
+.nf-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .5rem; margin: .6rem 0; }
+.nf-resumo div { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: .6rem .75rem; }
+.nf-resumo div.alerta { border-color: #f0a91b; background: #fff8e6; }
+.nf-resumo b { display: block; font-size: 1.4rem; } .nf-resumo span { font-size: .8rem; color: #555; }

@@ -8,9 +8,9 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.32.0';
+const VERSAO = '2.33.0';
 const $app = document.getElementById('app');
-const S = { store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
+const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
 // ---------- utilidades ----------
 const ehPermissao = (e) => e && (e.code === 'permission-denied' || /insufficient permissions/i.test(e.message || ''));
@@ -197,7 +197,7 @@ function telaSemAcessoFunc() {
 }
 
 // ---------- sócio com acesso de visualização ----------
-const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos']);
+const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos', 'nfArq', 'nfFiltro', 'nfPermitir', 'nfIr']);
 async function verificarSocio() {
   const so = await S.store.perfilSocio();
   S.socio = so || null;
@@ -207,7 +207,7 @@ function ativarLeitura() {
   if (S.leitura) return;
   S.leitura = true; document.body.classList.add('leitura');
   const bloqueia = () => Promise.reject(new Error('Seu acesso é só de visualização.'));
-  for (const m of ['set', 'del', 'addPonto', 'updPonto', 'delPonto', 'criarAcesso', 'trocarSenha']) if (S.store[m]) S.store[m] = bloqueia;
+  for (const m of ['set', 'del', 'setHora', 'marcarLido', 'addPonto', 'updPonto', 'delPonto', 'criarAcesso', 'trocarSenha']) if (S.store[m]) S.store[m] = bloqueia;
 }
 async function montarSocios() {
   const box = document.getElementById('listaSocios'); if (!box) return;
@@ -269,6 +269,8 @@ async function iniciar() {
     if (S.store.modo === 'firebase' && !logado) return telaLogin(S.store.sessaoExpirou ? 'Sua sessão expirou (a senha pode ter sido trocada). Entre de novo.' : '');
     const perfil = await S.store.perfil();
     if (perfil && perfil.funcId) return iniciarFuncionario(perfil);
+    const pnf = await S.store.perfilNF();
+    if (pnf) return iniciarNF(pnf);
     if (ehContaFuncionario()) return telaSemAcessoFunc();
     await verificarSocio();
   } catch (e) {
@@ -299,6 +301,8 @@ function telaLogin(erro) {
       await S.store.entrar(P.emailDeUsuario(fd.get('email')), fd.get('senha'));
       const perfil = await S.store.perfil();
       if (perfil && perfil.funcId) return iniciarFuncionario(perfil);
+      const pnf = await S.store.perfilNF();
+      if (pnf) return iniciarNF(pnf);
       if (ehContaFuncionario()) return telaSemAcessoFunc();
       await verificarSocio();
       await carregarBase(); window.addEventListener('hashchange', rotear); rotear();
@@ -320,6 +324,7 @@ async function rotear() {
     else if (rota === 'cct') await telaCCT();
     else if (rota === 'ferias') await telaFerias();
     else if (rota === 'comunicados') await telaComunicados();
+    else if (rota === 'nfs') await telaNFAdmin(a);
     else if (rota === 'ponto') await telaPontoEquipe(a || mkDe(hojeISO()));
     else if (rota === 'escala') await telaEscala(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'sulgas') { if (a) await telaSulgas(a); else await telaSulgasAberto(); }
@@ -336,7 +341,7 @@ async function rotear() {
 
 function moldura(corpo, titulo) {
   const r = S.rota;
-  const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás']];
+  const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás'], ['nfs', '📑', 'NF']];
   return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
   <main>${corpo}</main>
   <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias' || r === 'comunicados') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
@@ -1002,6 +1007,42 @@ service cloud.firestore {
         && id == request.resource.data.com + '_' + request.resource.data.fid
         && request.resource.data.em == request.time;
     }
+    // notas fiscais: funcionários liberados pedem e enviam ao cliente; o perfil "Nota fiscal" emite
+    function podeNF() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
+        && acesso().nf == true;
+    }
+    function perfilNF() {
+      return request.auth != null && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/perfisNF/$(request.auth.token.email));
+    }
+    match /perfisNF/{email} {
+      allow read: if request.auth != null && request.auth.token.email == email;
+    }
+    match /nfs/{id} {
+      allow read: if podeNF() || perfilNF();
+      allow create: if podeNF()
+        && request.resource.data.solicitante == acesso().funcId
+        && request.resource.data.status == 'pendente'
+        && request.resource.data.criado == request.time;
+      allow update: if (perfilNF()
+          && resource.data.status in ['pendente', 'emitida']
+          && request.resource.data.status == 'emitida'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'nf'])
+          && request.resource.data.nf.em == request.time)
+        || (podeNF()
+          && resource.data.status in ['emitida', 'enviada']
+          && request.resource.data.status == 'enviada'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'enviada'])
+          && request.resource.data.enviada.fid == acesso().funcId
+          && request.resource.data.enviada.em == request.time);
+    }
+    match /nfsArq/{id} {
+      allow read: if podeNF() || perfilNF();
+      allow create: if (podeNF() && id.matches('.*_anexo_[0-9]+')) || (perfilNF() && id.matches('.*_nf_[0-9]+'));
+      allow update: if perfilNF() && id.matches('.*_nf_[0-9]+');
+    }
     match /ponto/{fid}/marcas/{m} {
       allow read: if funcionario(fid);
       // só marca o horário de agora (do servidor), não edita nem apaga
@@ -1075,6 +1116,7 @@ async function publicarPortais(silencioso) {
     const M = i === 1 ? dados[mk].M : await mes(mk).catch(() => null);
     if (M && M.pagamentoPdf) pagos.push({ mk, pp: M.pagamentoPdf });
   }
+  const nfWhats = ((await S.store.list('perfisNF').catch(() => [])).find((p) => p.whats) || {}).whats || '';
   const coms = (await S.store.list('comunicados').catch(() => [])).filter((c) => c.publicado).sort((a, b) => (a.criado < b.criado ? 1 : -1));
   let n = 0;
   for (const fid of new Set(S.acessos.map((a) => a.funcId))) {
@@ -1082,6 +1124,9 @@ async function publicarPortais(silencioso) {
     const doc = { nome: f.nome, horario: horarioEfetivo(f, E.addDias(hojeISO(), -35), E.addDias(hojeISO(), 70)), escala: escalaParaFunc(f), atualizado: new Date().toISOString(), meses: {} };
     for (const mk of meses) doc.meses[mk] = { ...valoresFunc(f, mk, dados[mk].M, dados[mk].ap, dados[mk].Mp), banco: await bancoHoras(f, mk) };
     doc.pagamentos = pagos.filter((x) => x.pp.linhas && x.pp.linhas[fid]).map((x) => ({ mk: x.mk, diaPg: x.pp.diaPg, mkVt: x.pp.mkVt, gerado: x.pp.gerado, ...x.pp.linhas[fid] }));
+    doc.telefone = f.telefone || '';
+    doc.servicos = (S.cfg.precos || []).filter((p) => p.nome && Number(p.valor) > 0).map((p) => ({ nome: p.nome, valor: Number(p.valor) })).sort((a, b) => a.valor - b.valor);
+    doc.nfWhats = nfWhats;
     doc.comunicados = coms.filter((c) => c.todos || (c.para || []).includes(fid)).map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao || '', criado: c.criado, publicadoEm: c.publicadoEm || c.criado, partes: c.partes, nomeArq: c.nomeArq }));
     await S.store.set('portal', fid, doc); n++;
   }
@@ -1224,6 +1269,7 @@ async function iniciarFuncionario(perfil) {
   S.modoFunc = true; S.perfil = perfil;
   document.title = 'Meu ponto · Anita';
   await telaFuncionario();
+  if (perfil.nf) vigiarNF('anita.nfVistosFunc', (n) => n.status === 'emitida', () => telaFuncionario(), (k) => (k === 1 ? 'Nota fiscal pronta' : `${k} notas fiscais prontas`), 'Abra o app do Anita para enviar ao cliente.');
 }
 function tabPagto(pg) {
   const lin = (t, v, cls = '') => `<tr class="${cls}"><td>${t}</td><td class="r">${v}</td></tr>`;
@@ -1240,6 +1286,11 @@ async function telaFuncionario(msg) {
   let marcas = [], portal = null, local = null, erro = '';
   try { marcas = await S.store.listPonto(pf.funcId, hoje, hoje); } catch (e) { erro = ehPermissao(e) ? 'Seu acesso ainda não foi liberado. Avise o Alexandre.' : e.message; }
   try { portal = await S.store.get('portal', pf.funcId); } catch (e) { /* ainda não publicado */ }
+  let nfs = [];
+  if (pf.nf) { try { nfs = await S.store.list('nfs'); } catch (e) { /* acesso às notas ainda não liberado */ } }
+  S.nfCache = nfs;
+  const nfProntas = nfs.filter((n) => n.status === 'emitida').length;
+  try { if (pf.nf) localStorage.setItem('anita.nfVistosFunc', JSON.stringify(nfs.filter((n) => n.status === 'emitida').map((n) => n.id))); } catch (e) { /* sem armazenamento */ }
   const pagamentos = ((portal && portal.pagamentos) || []).slice().sort((a, b) => (a.diaPg < b.diaPg ? 1 : -1));
   try { local = await localTrabalho(); } catch (e) { /* sem local */ }
   const d = P.porDia(marcas)[0] || { por: {} }, prox = P.proxima(d.por);
@@ -1304,7 +1355,7 @@ async function telaFuncionario(msg) {
   const linhaCom = (c) => `<button class="com-linha ${lidos.has(c.id) ? '' : 'novo'}" data-act="comAbrirFunc" data-id="${c.id}" data-partes="${c.partes}" data-arq="${esc(c.nomeArq || '')}"><span><b>${esc(c.titulo)}</b>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>${new Date(quando(c)).toLocaleDateString('pt-BR')}${lidos.has(c.id) ? '' : ' · <em>novo</em>'}</small></span><i>📄</i></button>`;
   const blocoComsNovos = recentes.length ? `<section class="card com-func com-destaque" id="comunicados-novos"><h3>📢 Comunicado${recentes.length > 1 ? 's' : ''} novo${recentes.length > 1 ? 's' : ''}</h3>${recentes.map(linhaCom).join('')}</section>` : '';
   const blocoComs = `<section class="card com-func" id="comunicados"><h3>📢 Comunicados</h3>${antigos.length ? antigos.map(linhaCom).join('') : `<p class="mini">${recentes.length ? 'Os comunicados novos estão lá em cima, logo abaixo do ponto.' : 'Nenhum comunicado no momento.'}</p>`}</section>`;
-  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></span></div><span class="topo-dir"><a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
+  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></span></div><span class="topo-dir">${pf.nf ? `<a class="com-ic" href="#notas" data-act="nfIr" title="Notas fiscais">🧾${nfProntas ? `<em>${nfProntas}</em>` : ''}</a>` : ''}<a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
   <main class="func-app">
     <section class="card">
       ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}${msg ? `<p class="${msg.erro ? 'erro' : 'ok'}">${esc(msg.txt)}</p>` : ''}
@@ -1316,6 +1367,7 @@ async function telaFuncionario(msg) {
       const pg = pagamentos.find((x) => x.diaPg === hoje);
       return pg ? `<section class="card pagto-func"><h3>💵 Seu pagamento de hoje, ${dataBR(pg.diaPg)}</h3><p class="total-func">${brl(pg.total)}</p>${tabPagto(pg)}</section>` : '';
     })()}
+    ${pf.nf ? blocoNFFunc(nfs, portal) : ''}
     <section class="card">${comissao}</section>
     ${blocoAmanha || blocoEscala ? `<section class="card"><h3>Minha escala</h3>${blocoAmanha}${blocoEscala}</section>` : ''}
     ${blocoComs}
@@ -1324,6 +1376,7 @@ async function telaFuncionario(msg) {
       <form id="fSenha" class="linha"><input type="password" name="senha" minlength="6" required autocomplete="new-password" placeholder="nova senha (6+)"><button class="btn">Trocar</button></form>
     </details>
   </main>`;
+  if (pf.nf) ligarNFFunc(nfs, portal);
   const fs = document.getElementById('fSenha');
   if (fs) fs.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -1474,6 +1527,311 @@ async function telaEscala(mk) {
   </section>`;
   $app.innerHTML = moldura(corpo, 'Escala');
   S.ctxEscala = mk;
+}
+
+// ---------- NOTAS FISCAIS ----------
+// nfs/{id}: pedido do funcionário → terceirizada emite e anexa o PDF → funcionário envia ao cliente
+// arquivos em nfsArq/{id}_anexo_{i} (cartão CNPJ etc.) e nfsArq/{id}_nf_{i} (PDF da nota)
+const NF_ST = {
+  pendente: ['⏳', 'Aguardando emissão', 'st-pend'],
+  emitida: ['📄', 'Pronta para enviar ao cliente', 'st-emit'],
+  enviada: ['✅', 'Enviada ao cliente', 'st-env'],
+  cancelada: ['✖️', 'Cancelada', 'st-canc'],
+};
+const msDe = (x) => (typeof x === 'number' ? x : x && x.toMillis ? x.toMillis() : x && x.seconds ? x.seconds * 1000 : 0);
+const horaBR = (x) => { const ms = msDe(x); return ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às') : ''; };
+const waNum = (t) => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 10 || d.length === 11) d = '55' + d; return d; };
+const waLink = (num, txt) => `https://wa.me/${waNum(num)}?text=${encodeURIComponent(txt)}`;
+const lerB64 = (arq) => new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = erro; r.readAsDataURL(arq); });
+async function gravarPartes(col, pref, arq) {
+  const b64 = await lerB64(arq), n = Math.ceil(b64.length / PARTE_COM);
+  for (let i = 0; i < n; i++) await S.store.set(col, `${pref}_${i}`, { dados: b64.slice(i * PARTE_COM, (i + 1) * PARTE_COM) });
+  return { nome: arq.name, tipo: arq.type || 'application/octet-stream', tamanho: arq.size, partes: n };
+}
+async function lerArquivo(col, pref, info) {
+  let b64 = '';
+  for (let i = 0; i < info.partes; i++) { const p = await S.store.get(col, `${pref}_${i}`); if (!p) throw new Error('arquivo incompleto'); b64 += p.dados; }
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], info.nome || 'arquivo', { type: info.tipo || 'application/octet-stream' });
+}
+function mostrarArquivo(file, janela) {
+  const url = URL.createObjectURL(file);
+  if (janela) janela.location.href = url;
+  else { const a = document.createElement('a'); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); }
+}
+async function abrirArqNF(id, qual, btn) {
+  const n = (S.nfCache || []).find((x) => x.id === id), info = n && (qual === 'nf' ? n.nf : n.anexo);
+  if (!info) return toast('Arquivo não encontrado', true);
+  const janela = window.open('', '_blank'), txt = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = 'Abrindo…'; }
+  try { mostrarArquivo(S.nfArqs[id + qual] || await lerArquivo('nfsArq', `${id}_${qual}`, info), janela); }
+  catch (e) { if (janela) janela.close(); toast('Não consegui abrir: ' + e.message, true); }
+  finally { if (btn) { btn.disabled = false; btn.innerHTML = txt; } }
+}
+const nfTitulo = (n) => `${esc(n.cliente || '?')} · ${esc(n.placa || '')}`;
+const nfOrdem = (a, b) => msDe(b.criado) - msDe(a.criado);
+function nfDetalhe(n) {
+  const st = NF_ST[n.status] || NF_ST.pendente;
+  const lin = (r, v) => (v ? `<div><dt>${r}</dt><dd>${v}</dd></div>` : '');
+  return `<dl class="nf-dl">
+    ${lin('Data da NF', n.data ? dataBR(n.data) : '')}${lin('Cliente', esc(n.cliente))}${lin('Endereço', esc(n.endereco))}${lin('CPF/CNPJ', esc(n.doc))}
+    ${lin('Carro', esc([n.modelo, n.placa].filter(Boolean).join(' · ')))}${lin('Serviço', esc(n.servico))}${lin('Valor', `<b>${brl(n.valor)}</b>`)}
+    ${lin('WhatsApp do cliente', esc(n.clienteWhats))}${lin('Observação', esc(n.obs))}
+  </dl>
+  ${n.anexo ? `<button class="btn link mini" data-act="nfArq" data-id="${n.id}" data-qual="anexo">📎 ${esc(n.anexo.nome)}</button>` : ''}
+  ${n.nf ? `<button class="btn link mini" data-act="nfArq" data-id="${n.id}" data-qual="nf">📄 PDF da nota${n.nf.numero ? ' nº ' + esc(n.nf.numero) : ''}</button>` : ''}
+  <ul class="nf-hist">
+    <li>Solicitada por <b>${esc(n.solicitanteNome || '?')}</b> em ${horaBR(n.criado)}</li>
+    ${n.nf ? `<li>Emitida${n.nf.numero ? ` (nº ${esc(n.nf.numero)})` : ''} em ${horaBR(n.nf.em)}</li>` : ''}
+    ${n.enviada ? `<li>Enviada ao cliente por <b>${esc(n.enviada.nome || '?')}</b> em ${horaBR(n.enviada.em)}</li>` : ''}
+    ${n.status === 'cancelada' ? '<li>Cancelada</li>' : ''}
+  </ul><span class="nf-st ${st[2]}">${st[0]} ${st[1]}</span>`;
+}
+// avisos com o app aberto (notificação do aparelho + número no ícone)
+async function avisarAparelho(titulo, corpo) {
+  try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { /* sem vibração */ }
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.showNotification(titulo, { body: corpo, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'anita-nf', renotify: true });
+    else new Notification(titulo, { body: corpo });
+  } catch (e) { /* sem notificação */ }
+}
+function marcarIcone(n) { try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()); } catch (e) { /* sem selo */ } }
+// verifica a cada minuto (e ao voltar para o app) se há novidade: novos = ids que contam
+function vigiarNF(chave, filtro, aoMudar, titulo, corpo) {
+  if (S.nfVigia) return;
+  const ver = async () => {
+    if (document.visibilityState === 'hidden' && !('Notification' in window && Notification.permission === 'granted')) return;
+    let lista; try { lista = await S.store.list('nfs'); } catch (e) { return; }
+    const ids = lista.filter(filtro).map((n) => n.id);
+    let vistos; try { vistos = new Set(JSON.parse(localStorage.getItem(chave) || '[]')); } catch (e) { vistos = new Set(); }
+    const novos = ids.filter((i) => !vistos.has(i));
+    marcarIcone(ids.length);
+    if (novos.length) { localStorage.setItem(chave, JSON.stringify(ids)); await avisarAparelho(titulo(novos.length), corpo); aoMudar(); }
+  };
+  S.nfVigia = setInterval(ver, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ver(); });
+}
+const botaoAvisos = () => ('Notification' in window && Notification.permission !== 'granted' ? '<button class="btn link mini" data-act="nfPermitir">🔔 Ativar avisos neste aparelho</button>' : '');
+
+// --- bloco do funcionário (dentro do app do ponto) ---
+function blocoNFFunc(nfs, portal) {
+  const servs = (portal && portal.servicos) || [];
+  const prontas = nfs.filter((n) => n.status === 'emitida').sort(nfOrdem);
+  const limite = Date.now() - 45 * 864e5;
+  const outras = nfs.filter((n) => n.status !== 'emitida' && (n.status === 'pendente' || msDe(n.criado) >= limite)).sort(nfOrdem);
+  const pronta = (n) => `<div class="nf-card pronta"><div class="nf-cab"><b>${nfTitulo(n)}</b><span>${brl(n.valor)}</span></div>
+    <small>${esc(n.servico || '')}${n.nf && n.nf.numero ? ` · NF nº ${esc(n.nf.numero)}` : ''} · pedida por ${esc(n.solicitanteNome || '?')}</small>
+    <div class="linha"><button class="btn" data-act="nfEnviar" data-id="${n.id}" disabled>📲 Enviar ao cliente</button><button class="btn link mini" data-act="nfArq" data-id="${n.id}" data-qual="nf">ver PDF</button><button class="btn link mini" data-act="nfJaEnviei" data-id="${n.id}">já enviei</button></div></div>`;
+  const item = (n) => `<details class="nf-card"><summary><span><b>${nfTitulo(n)}</b><small>${(NF_ST[n.status] || NF_ST.pendente)[0]} ${(NF_ST[n.status] || NF_ST.pendente)[1]}${n.status === 'enviada' && n.enviada ? ` por ${esc(n.enviada.nome || '')}` : ''}</small></span><span>${brl(n.valor)}</span></summary>${nfDetalhe(n)}</details>`;
+  return `<section class="card nf-func" id="notas">
+    <h3>🧾 Notas fiscais</h3>
+    ${prontas.length ? `<div class="nf-prontas"><p class="nf-alerta">${prontas.length === 1 ? '1 nota pronta' : prontas.length + ' notas prontas'} para enviar ao cliente</p>${prontas.map(pronta).join('')}</div>` : ''}
+    <details class="nf-nova" ${S.nfFormAberto ? 'open' : ''}><summary class="btn">＋ Solicitar nota fiscal</summary>
+      <form id="fNF" class="nf-form">
+        <label>Data da NF<input type="date" name="data" value="${hojeISO()}" required></label>
+        <label>Cliente<input name="cliente" required autocomplete="off"></label>
+        <label>Rua / endereço<input name="endereco" autocomplete="off"></label>
+        <label>CPF/CNPJ<input name="doc" inputmode="numeric" autocomplete="off"></label>
+        <div class="duas-col"><label>Modelo do carro<input name="modelo" autocomplete="off"></label><label>Placa<input name="placa" required autocapitalize="characters" autocomplete="off" style="text-transform:uppercase"></label></div>
+        <label>Serviço<select name="servico" required><option value="">escolha…</option>${servs.map((sv) => `<option value="${esc(sv.nome)}" data-valor="${sv.valor}">${esc(sv.nome)}${/^r\$/i.test(sv.nome.trim()) ? '' : ' · ' + brl(sv.valor)}</option>`).join('')}<option value="__outro">Outro (escrever)</option></select></label>
+        <label class="nf-outro" hidden>Qual serviço<input name="servicoOutro"></label>
+        <label>Valor (R$)<input name="valor" inputmode="decimal" required placeholder="0,00"></label>
+        <label>WhatsApp do cliente (opcional)<input name="clienteWhats" inputmode="tel" placeholder="(51) 9…"></label>
+        <label>Observação (opcional)<input name="obs"></label>
+        <label>Arquivo (opcional: cartão CNPJ, foto…)<input type="file" name="anexo" accept="application/pdf,image/*"></label>
+        <button class="btn grande">Enviar pedido</button>
+      </form>
+    </details>
+    ${S.nfAviso ? S.nfAviso : ''}
+    ${outras.length ? `<h4>Pedidos recentes</h4>${outras.map(item).join('')}` : (prontas.length ? '' : '<p class="mini">Nenhum pedido de nota fiscal ainda.</p>')}
+    ${botaoAvisos()}
+  </section>`;
+}
+function ligarNFFunc(nfs, portal) {
+  const pf = S.perfil, fm = document.getElementById('fNF'); if (!fm) return;
+  const sel = fm.servico, outro = fm.querySelector('.nf-outro');
+  document.querySelector('.nf-nova').ontoggle = (ev) => { S.nfFormAberto = ev.target.open; };
+  sel.onchange = () => { const o = sel.selectedOptions[0]; outro.hidden = sel.value !== '__outro'; if (o && o.dataset.valor) fm.valor.value = Number(o.dataset.valor).toFixed(2).replace('.', ','); };
+  fm.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(fm), valor = Number(String(fd.get('valor')).replace(/\./g, '').replace(',', '.'));
+    const servico = sel.value === '__outro' ? String(fd.get('servicoOutro') || '').trim() : sel.value;
+    if (!servico) return toast('Escolha o serviço', true);
+    if (!(valor > 0)) return toast('Confira o valor', true);
+    const arq = fm.anexo.files[0];
+    if (arq && arq.size > 8e6) return toast('Arquivo grande demais (máx. 8 MB)', true);
+    const btn = fm.querySelector('button.grande'); btn.disabled = true; btn.textContent = 'Enviando…';
+    try {
+      const id = 'nf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const anexo = arq ? await gravarPartes('nfsArq', `${id}_anexo`, arq) : null;
+      const d = {
+        data: fd.get('data'), cliente: String(fd.get('cliente')).trim(), endereco: String(fd.get('endereco') || '').trim(), doc: String(fd.get('doc') || '').trim(),
+        modelo: String(fd.get('modelo') || '').trim(), placa: String(fd.get('placa')).trim().toUpperCase(), servico, valor: C.r2(valor),
+        clienteWhats: String(fd.get('clienteWhats') || '').trim(), obs: String(fd.get('obs') || '').trim(),
+        solicitante: pf.funcId, solicitanteNome: (pf.nome || '').split(' ')[0], solicitanteFone: (portal && portal.telefone) || '', status: 'pendente',
+      };
+      if (anexo) d.anexo = anexo;
+      await S.store.setHora('nfs', id, d, ['criado']);
+      const txt = `Olá! Nova solicitação de nota fiscal no app do Anita: ${d.cliente} · ${d.placa} · ${d.servico} · ${brl(d.valor)}.`;
+      S.nfFormAberto = false;
+      S.nfAviso = `<div class="nf-ok"><b>✅ Pedido enviado.</b> A responsável pelas notas recebe o aviso no app dela.${portal && portal.nfWhats ? ` <a class="btn link mini" href="${waLink(portal.nfWhats, txt)}" target="_blank" rel="noopener">Avisar também pelo WhatsApp</a>` : ''}</div>`;
+      await telaFuncionario();
+      S.nfAviso = '';
+      document.getElementById('notas').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) { btn.disabled = false; btn.textContent = 'Enviar pedido'; toast(ehPermissao(e) ? 'Seu acesso às notas fiscais ainda não foi liberado. Avise o Alexandre.' : 'Não consegui enviar: ' + e.message, true); }
+  };
+  // já baixa os PDFs das notas prontas: o compartilhamento precisa acontecer logo após o toque
+  for (const n of nfs.filter((x) => x.status === 'emitida' && x.nf)) {
+    const b = document.querySelector(`[data-act=nfEnviar][data-id="${n.id}"]`);
+    const pronto = () => { if (b) b.disabled = false; };
+    if (S.nfArqs[n.id + 'nf']) { pronto(); continue; }
+    lerArquivo('nfsArq', `${n.id}_nf`, n.nf).then((f) => { S.nfArqs[n.id + 'nf'] = f; pronto(); }).catch(() => { if (b) b.textContent = 'PDF indisponível'; });
+  }
+}
+async function nfMarcarEnviada(id) {
+  const pf = S.perfil;
+  await S.store.setHora('nfs', id, { status: 'enviada', enviada: { fid: pf.funcId, nome: (pf.nome || '').split(' ')[0] } }, ['enviada.em'], true);
+  toast('Nota marcada como enviada ao cliente');
+}
+async function nfEnviarCliente(id) {
+  const n = (S.nfCache || []).find((x) => x.id === id), f = S.nfArqs[id + 'nf'];
+  if (!n || !f) return toast('O PDF ainda está carregando, tente de novo em instantes', true);
+  const txt = `Olá${n.cliente ? ', ' + n.cliente.split(' ')[0] : ''}! Segue a nota fiscal do serviço ${n.servico || ''} (${n.placa || ''}) no Anita Parking. Obrigado pela preferência!`;
+  let foi = false;
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f], text: txt }); foi = true; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (!foi) { mostrarArquivo(f); window.open(waLink(n.clienteWhats, txt), '_blank'); }
+  setTimeout(async () => {
+    if (!confirm('A nota foi enviada ao cliente?')) return;
+    try { await nfMarcarEnviada(id); telaFuncionario(); } catch (e) { toast('Não consegui marcar: ' + e.message, true); }
+  }, 400);
+}
+
+// --- perfil "Nota fiscal" (terceirizada) ---
+async function iniciarNF(perfilNF) {
+  S.modoNF = true; S.nfPerfil = perfilNF; document.title = 'Notas fiscais · Anita';
+  window.addEventListener('hashchange', () => telaNF());
+  await telaNF();
+  vigiarNF('anita.nfVistosNF', (n) => n.status === 'pendente', () => telaNF(), (k) => (k === 1 ? 'Nova solicitação de nota fiscal' : `${k} novas solicitações de nota fiscal`), 'Abra o app do Anita para emitir.');
+}
+async function telaNF() {
+  let nfs = [], erro = '';
+  try { nfs = await S.store.list('nfs'); } catch (e) { erro = ehPermissao(e) ? 'Seu acesso ainda não foi liberado. Avise o Alexandre.' : e.message; }
+  S.nfCache = nfs;
+  const aba = (location.hash.split('/')[1]) || 'pendentes';
+  const pend = nfs.filter((n) => n.status === 'pendente').sort((a, b) => msDe(a.criado) - msDe(b.criado));
+  const feitas = nfs.filter((n) => n.status === 'emitida' || n.status === 'enviada').sort((a, b) => msDe((b.nf || {}).em) - msDe((a.nf || {}).em)).slice(0, 60);
+  try { localStorage.setItem('anita.nfVistosNF', JSON.stringify(pend.map((n) => n.id))); } catch (e) { /* sem armazenamento */ }
+  marcarIcone(pend.length);
+  document.title = (pend.length ? `(${pend.length}) ` : '') + 'Notas fiscais · Anita';
+  const cardPend = (n) => `<div class="card nf-emitir"><div class="nf-cab"><b>${nfTitulo(n)}</b><span>${brl(n.valor)}</span></div>
+    ${nfDetalhe(n)}
+    <form class="fEmitir" data-id="${n.id}">
+      <label>PDF da nota fiscal<input type="file" name="pdf" accept="application/pdf,.pdf" required></label>
+      <label>Número da NF (opcional)<input name="numero" inputmode="numeric"></label>
+      <button class="btn">Enviar nota para a equipe</button>
+    </form></div>`;
+  const cardFeita = (n) => `<details class="card nf-card"><summary><span><b>${nfTitulo(n)}</b><small>${(NF_ST[n.status])[0]} ${(NF_ST[n.status])[1]} · emitida ${horaBR((n.nf || {}).em)}</small></span><span>${brl(n.valor)}</span></summary>
+    ${nfDetalhe(n)}
+    ${n.solicitanteFone ? `<a class="btn link mini" target="_blank" rel="noopener" href="${waLink(n.solicitanteFone, `Olá ${n.solicitanteNome || ''}! A nota fiscal de ${n.cliente} (${n.placa}) está pronta no app do Anita para enviar ao cliente.`)}">Avisar ${esc(n.solicitanteNome || 'o funcionário')} pelo WhatsApp</a>` : ''}
+    ${n.status === 'emitida' ? `<form class="fEmitir" data-id="${n.id}"><label>Corrigir: enviar outro PDF<input type="file" name="pdf" accept="application/pdf,.pdf" required></label><label>Número da NF<input name="numero" value="${esc((n.nf || {}).numero || '')}"></label><button class="btn link">Substituir PDF</button></form>` : ''}
+  </details>`;
+  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Notas fiscais</b><small>Anita Parking · ${esc(S.nfPerfil.nome || '')}</small></span></div><span class="topo-dir"><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
+  <main class="func-app">
+    ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}
+    ${S.nfAviso || ''}
+    <div class="abas-nf"><a href="#/pendentes" class="${aba === 'pendentes' ? 'ativo' : ''}">A emitir <em>${pend.length}</em></a><a href="#/emitidas" class="${aba === 'emitidas' ? 'ativo' : ''}">Emitidas</a></div>
+    ${aba === 'pendentes' ? (pend.length ? pend.map(cardPend).join('') : '<section class="card"><p>✅ Nenhuma nota para emitir agora.</p></section>') : (feitas.length ? feitas.map(cardFeita).join('') : '<section class="card"><p class="mini">Nenhuma nota emitida ainda.</p></section>')}
+    <section class="card mini">${botaoAvisos()}<p class="mini">Com o app aberto (ou instalado na tela inicial e com os avisos ativados), você recebe um aviso a cada nova solicitação.</p>
+      <details class="senha"><summary>Trocar minha senha</summary><form id="fSenha" class="linha"><input type="password" name="senha" minlength="6" required autocomplete="new-password" placeholder="nova senha (6+)"><button class="btn">Trocar</button></form></details></section>
+  </main>`;
+  S.nfAviso = '';
+  ligarEmitir(() => telaNF(), 'nf');
+  const fs = document.getElementById('fSenha');
+  if (fs) fs.onsubmit = async (ev) => { ev.preventDefault(); try { await S.store.trocarSenha(new FormData(fs).get('senha')); toast('Senha trocada'); fs.reset(); } catch (e) { toast('Não consegui trocar: ' + e.message, true); } };
+}
+// formulário de envio do PDF da nota (perfil NF e painel do administrador)
+function ligarEmitir(depois, quem) {
+  document.querySelectorAll('.fEmitir').forEach((fm) => fm.onsubmit = async (ev) => {
+    ev.preventDefault(); if (S.leitura) return toast('Seu acesso é só de visualização', true);
+    const n = S.nfCache.find((x) => x.id === fm.dataset.id), arq = fm.pdf.files[0];
+    if (!arq) return toast('Escolha o PDF da nota', true);
+    if (arq.size > 8e6) return toast('PDF grande demais (máx. 8 MB)', true);
+    const btn = fm.querySelector('button'); btn.disabled = true; btn.textContent = 'Enviando…';
+    try {
+      const info = await gravarPartes('nfsArq', `${n.id}_nf`, arq);
+      const por = quem === 'nf' ? (S.nfPerfil.nome || S.nfPerfil.email || '') : 'Administração';
+      await S.store.setHora('nfs', n.id, { status: 'emitida', nf: { ...info, numero: String(new FormData(fm).get('numero') || '').trim(), por } }, ['nf.em'], true);
+      delete S.nfArqs[n.id + 'nf'];
+      S.nfAviso = `<div class="nf-ok"><b>✅ Nota de ${esc(n.cliente)} enviada.</b> A equipe recebe o aviso no app.${n.solicitanteFone ? ` <a class="btn link mini" target="_blank" rel="noopener" href="${waLink(n.solicitanteFone, `Olá ${n.solicitanteNome || ''}! A nota fiscal de ${n.cliente} (${n.placa}) está pronta no app do Anita para enviar ao cliente.`)}">Avisar ${esc(n.solicitanteNome || '')} pelo WhatsApp</a>` : ''}</div>`;
+      depois();
+    } catch (e) { btn.disabled = false; btn.textContent = 'Tentar de novo'; toast('Não consegui enviar: ' + e.message, true); }
+  });
+}
+
+// --- painel do administrador (#/nfs) ---
+async function telaNFAdmin(mkSel) {
+  const mk = mkSel || mkDe(hojeISO());
+  const nfs = await S.store.list('nfs').catch(() => []);
+  S.nfCache = nfs;
+  const perfis = await S.store.list('perfisNF').catch(() => []);
+  if (!S.acessos) S.acessos = await S.store.list('equipeAcesso').catch(() => []);
+  const doMes = nfs.filter((n) => (n.data || '').slice(0, 7) === mk).sort(nfOrdem);
+  const pend = nfs.filter((n) => n.status === 'pendente'), prontas = nfs.filter((n) => n.status === 'emitida');
+  const validas = doMes.filter((n) => n.status !== 'cancelada');
+  const filtro = S.nfFiltro || 'todas';
+  const lista = (filtro === 'todas' ? doMes : filtro === 'abertas' ? [...pend, ...prontas].sort(nfOrdem) : doMes.filter((n) => n.status === filtro));
+  const tempo = (a, b) => { const m = (msDe(b) - msDe(a)) / 60000; return m > 0 ? (m < 60 ? Math.round(m) + ' min' : m < 1440 ? (m / 60).toFixed(1).replace('.', ',') + ' h' : (m / 1440).toFixed(1).replace('.', ',') + ' dias') : ''; };
+  const linha = (n) => { const st = NF_ST[n.status] || NF_ST.pendente; return `<details class="card nf-card ${st[2]}"><summary><span><b>${nfTitulo(n)}</b><small>${n.data ? dataBR(n.data) : ''} · ${esc(n.servico || '')} · pedida por ${esc(n.solicitanteNome || '?')}</small></span><span class="r">${brl(n.valor)}<small>${st[0]} ${st[1]}</small></span></summary>
+    ${nfDetalhe(n)}
+    ${n.nf ? `<p class="mini">Tempo para emitir: ${tempo(n.criado, n.nf.em) || '—'}${n.enviada ? ` · para enviar ao cliente: ${tempo(n.nf.em, n.enviada.em) || '—'}` : ''}</p>` : ''}
+    ${n.status === 'pendente' ? `<form class="fEmitir" data-id="${n.id}"><label>Você mesmo pode anexar o PDF da nota<input type="file" name="pdf" accept="application/pdf,.pdf" required></label><label>Número da NF<input name="numero"></label><button class="btn link">Enviar nota</button></form>` : ''}
+    <div class="linha">${n.status !== 'cancelada' && n.status !== 'enviada' ? `<button class="btn link mini" data-act="nfCancelar" data-id="${n.id}">Cancelar pedido</button>` : ''}<button class="btn link mini perigo" data-act="nfExcluir" data-id="${n.id}">Excluir</button></div>
+  </details>`; };
+  const funcsAc = S.acessos.map((a) => ({ a, f: S.funcs.find((x) => x.id === a.funcId) })).filter((x) => x.f);
+  const corpo = `<a class="btn link" href="#/equipe">‹ Equipe</a>
+  <div class="nf-resumo">
+    <div class="${pend.length ? 'alerta' : ''}"><b>${pend.length}</b><span>aguardando emissão</span></div>
+    <div class="${prontas.length ? 'alerta' : ''}"><b>${prontas.length}</b><span>prontas, falta enviar ao cliente</span></div>
+    <div><b>${validas.filter((n) => n.status === 'enviada').length}</b><span>enviadas em ${nomeMes(mk).split(' ')[0]}</span></div>
+    <div><b>${brl(validas.reduce((a, n) => a + (Number(n.valor) || 0), 0))}</b><span>${validas.length} nota${validas.length === 1 ? '' : 's'} pedida${validas.length === 1 ? '' : 's'} em ${nomeMes(mk).split(' ')[0]}</span></div>
+  </div>
+  <div class="navdata"><a class="btn ic" href="#/nfs/${somaMes(mk, -1)}">‹</a><b>${nomeMes(mk)}</b><a class="btn ic" href="#/nfs/${somaMes(mk, 1)}">›</a></div>
+  <div class="abas-nf">${[['abertas', 'Em aberto'], ['todas', 'Todas do mês'], ['pendente', 'Aguardando'], ['emitida', 'Prontas'], ['enviada', 'Enviadas'], ['cancelada', 'Canceladas']].map(([k, t]) => `<a href="#" data-act="nfFiltro" data-f="${k}" class="${filtro === k ? 'ativo' : ''}">${t}</a>`).join('')}</div>
+  ${lista.length ? lista.map(linha).join('') : '<p class="mini">Nenhuma nota neste filtro.</p>'}
+  <section class="card"><h3>Quem pode solicitar nota fiscal</h3>
+    ${funcsAc.length ? funcsAc.map(({ a, f }) => `<label class="chk"><input type="checkbox" data-act="nfPode" data-uid="${a.id}" ${a.nf ? 'checked' : ''}> ${esc(f.nome)}</label>`).join('<br>') : '<p class="mini">Crie primeiro o acesso dos funcionários ao app (Equipe → Ponto e acesso).</p>'}
+    <p class="mini">Quem está marcado vê o espaço "Notas fiscais" no app do ponto: faz pedidos, recebe as notas prontas e envia ao cliente.</p>
+  </section>
+  <section class="card"><h3>Perfil "Nota fiscal" (quem emite)</h3>
+    ${perfis.length ? perfis.map((p) => `<div class="item-folha"><span class="fixo-desc"><b>${esc(p.nome || p.id)}</b> · ${esc(p.id)}${p.whats ? ' · WhatsApp ' + esc(p.whats) : ''}</span><button class="btn link mini perigo" data-act="nfRemoverPerfil" data-email="${esc(p.id)}">remover</button></div>`).join('') : '<p class="mini">Nenhum perfil cadastrado ainda.</p>'}
+    <form id="fPerfilNF" class="grade-folha">
+      <label>Nome<input name="nome" required placeholder="ex.: Escritório Contábil"></label>
+      <label>E-mail de acesso<input name="email" type="email" required autocomplete="off"></label>
+      <label>Senha (6+)<input name="senha" minlength="6" required autocomplete="new-password"></label>
+      <label>WhatsApp para avisos<input name="whats" inputmode="tel" placeholder="(51) 9…"></label>
+      <button class="btn">Criar perfil</button>
+    </form>
+    <p class="mini">Esse perfil entra no mesmo endereço do app e só vê as notas fiscais: as que precisa emitir e as já emitidas.</p>
+  </section>`;
+  $app.innerHTML = moldura(corpo, 'Notas fiscais');
+  ligarEmitir(() => telaNFAdmin(mk), 'adm');
+  const fp = document.getElementById('fPerfilNF');
+  fp.onsubmit = async (ev) => {
+    ev.preventDefault(); if (S.leitura) return toast('Seu acesso é só de visualização', true);
+    const fd = new FormData(fp), email = String(fd.get('email')).trim().toLowerCase(), senha = String(fd.get('senha'));
+    fp.querySelector('button').disabled = true;
+    let aviso = '';
+    try { await S.store.criarAcesso(email, senha); }
+    catch (e) { if (/email-already-in-use/.test(e.code || e.message)) aviso = ' (esse e-mail já tinha conta: entra com a senha que já usa)'; else { fp.querySelector('button').disabled = false; return toast('Não consegui criar: ' + e.message, true); } }
+    await S.store.set('perfisNF', email, { nome: String(fd.get('nome')).trim(), email, whats: String(fd.get('whats') || '').trim(), criado: new Date().toISOString() });
+    agendarPortal(); toast('Perfil criado' + aviso); telaNFAdmin(mk);
+  };
 }
 
 // ---------- TELA: comunicados (#/comunicados) ----------
@@ -2377,6 +2735,16 @@ $app.addEventListener('click', async (ev) => {
       S.cfg.escala = ce; await salvarCfg(); agendarPortal(); toast('Rodízio gerado'); telaEscala(S.ctxEscala); break;
     }
     case 'baterPonto': await baterPonto(el.dataset.tipo, el); break;
+    case 'nfIr': ev.preventDefault(); document.getElementById('notas').scrollIntoView({ behavior: 'smooth' }); break;
+    case 'nfArq': await abrirArqNF(el.dataset.id, el.dataset.qual, el); break;
+    case 'nfEnviar': await nfEnviarCliente(el.dataset.id); break;
+    case 'nfJaEnviei': if (confirm('Marcar esta nota como já enviada ao cliente por você?')) { try { await nfMarcarEnviada(el.dataset.id); telaFuncionario(); } catch (e) { toast('Não consegui marcar: ' + e.message, true); } } break;
+    case 'nfPermitir': if ('Notification' in window) { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Avisos ativados neste aparelho' : 'Os avisos não foram permitidos', r !== 'granted'); if (r === 'granted') el.remove(); } break;
+    case 'nfFiltro': ev.preventDefault(); S.nfFiltro = el.dataset.f; rotear(); break;
+    case 'nfPode': { const a = S.acessos.find((x) => x.id === el.dataset.uid); if (!a) break; const { id, ...resto } = a; try { await S.store.set('equipeAcesso', id, { ...resto, nf: el.checked }); a.nf = el.checked; toast(el.checked ? 'Pode solicitar notas fiscais (vale no próximo acesso ao app)' : 'Não pode mais solicitar notas'); } catch (e) { el.checked = !el.checked; toast('Não consegui salvar: ' + e.message, true); } break; }
+    case 'nfCancelar': { const n = S.nfCache.find((x) => x.id === el.dataset.id); if (n && confirm(`Cancelar o pedido de nota de ${n.cliente}?`)) { const { id, ...r } = n; await S.store.set('nfs', id, { ...r, status: 'cancelada' }); toast('Pedido cancelado'); rotear(); } break; }
+    case 'nfExcluir': { const n = S.nfCache.find((x) => x.id === el.dataset.id); if (!n || !confirm(`Excluir de vez a nota de ${n.cliente}? Os arquivos também serão apagados.`)) break; for (const q of ['anexo', 'nf']) for (let i = 0; i < ((n[q] || {}).partes || 0); i++) await S.store.del('nfsArq', `${n.id}_${q}_${i}`); await S.store.del('nfs', n.id); toast('Nota excluída'); rotear(); break; }
+    case 'nfRemoverPerfil': if (confirm('Remover este perfil de nota fiscal? Ele deixa de ver as notas.')) { await S.store.del('perfisNF', el.dataset.email); toast('Perfil removido'); rotear(); } break;
     case 'comIr': ev.preventDefault(); (document.getElementById('comunicados-novos') || document.getElementById('comunicados')).scrollIntoView({ behavior: 'smooth' }); break;
     case 'comAbrirFunc': { await abrirComunicado(el.dataset.id, Number(el.dataset.partes), el.dataset.arq, el);
       try {

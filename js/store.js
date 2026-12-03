@@ -34,12 +34,19 @@ class LocalStore {
   _pk(fid) { return `${LS_PREFIX}ponto/${fid}`; }
   _pl(fid) { try { return JSON.parse(localStorage.getItem(this._pk(fid)) || '[]'); } catch { return []; } }
   async addPonto(fid, data, ts) { const l = this._pl(fid); const m = { ...limpa(data), id: 'p' + Date.now() + Math.random().toString(36).slice(2, 6), ts: ts ? +ts : Date.now() }; l.push(m); localStorage.setItem(this._pk(fid), JSON.stringify(l)); return m; }
+  // grava com hora do servidor nos campos indicados ('criado' ou 'nf.em'); junta=true atualiza o documento
+  async setHora(col, id, data, campos = [], junta = false) {
+    const o = limpa(data);
+    for (const c of campos) { const [a, b] = c.split('.'); if (b) o[a] = { ...(o[a] || {}), [b]: Date.now() }; else o[a] = Date.now(); }
+    await this.set(col, id, junta ? { ...((await this.get(col, id)) || {}), ...o } : o);
+  }
+  async perfilNF() { try { return JSON.parse(localStorage.getItem('anita.localNF') || 'null'); } catch { return null; } }
   async marcarLido(com, fid) { localStorage.setItem(`${LS_PREFIX}comunicadosLidos/${com}_${fid}`, JSON.stringify({ com, fid, em: Date.now() })); }
   async listPonto(fid, de, ate) { return this._pl(fid).filter((m) => m.dia >= de && m.dia <= ate).sort((a, b) => a.ts - b.ts); }
   async updPonto(fid, id, data, ts) { localStorage.setItem(this._pk(fid), JSON.stringify(this._pl(fid).map((m) => (m.id === id ? { ...m, ...limpa(data), ts: ts ? +ts : m.ts } : m)))); }
   async delPonto(fid, id) { localStorage.setItem(this._pk(fid), JSON.stringify(this._pl(fid).filter((m) => m.id !== id))); }
   async perfilSocio() { try { return JSON.parse(localStorage.getItem('anita.localSocio') || 'null'); } catch { return null; } }
-  async perfil() { const f = localStorage.getItem('anita.localFunc'); return f ? { funcId: f, nome: localStorage.getItem('anita.localFuncNome') || '' } : null; }
+  async perfil() { const f = localStorage.getItem('anita.localFunc'); return f ? { funcId: f, nome: localStorage.getItem('anita.localFuncNome') || '', nf: localStorage.getItem('anita.localFuncNF') === '1' } : null; }
   async criarAcesso(email) { return 'local-' + email.split('@')[0]; }
   async trocarSenha() {}
 }
@@ -86,6 +93,12 @@ class FirebaseStore {
       return { id: r.id, ...data, ts: ts ? +ts : Date.now() };
     });
   }
+  async setHora(col, id, data, campos = [], junta = false) {
+    const fs = this.fs, o = limpa(data);
+    for (const c of campos) { const [a, b] = c.split('.'); if (b) o[a] = { ...(o[a] || {}), [b]: fs.serverTimestamp() }; else o[a] = fs.serverTimestamp(); }
+    return this._('gravar', `${col}/${id}`, () => (junta ? fs.updateDoc(fs.doc(this.db, col, id), o) : fs.setDoc(fs.doc(this.db, col, id), o)));
+  }
+  async perfilNF() { try { return this.user && this.user.email ? await this.get('perfisNF', this.user.email.toLowerCase()) : null; } catch (e) { return null; } }
   async marcarLido(com, fid) {
     const fs = this.fs;
     return this._('gravar', `comunicadosLidos/${com}_${fid}`, () => fs.setDoc(fs.doc(this.db, 'comunicadosLidos', `${com}_${fid}`), { com, fid, em: fs.serverTimestamp() }));
