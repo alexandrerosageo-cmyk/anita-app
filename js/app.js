@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.33.0';
+const VERSAO = '2.33.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -225,7 +225,7 @@ async function montarSocios() {
     toast(`Sócio cadastrado: ${nome}${aviso}`); fm.reset(); fm.querySelector('button').disabled = false; montarSocios();
   };
 }
-async function salvarCfg() { await S.store.set('config', 'app', S.cfg); }
+async function salvarCfg() { await S.store.set('config', 'app', S.cfg); agendarPortal(); }
 async function salvarFunc(f) { await S.store.set('funcionarios', f.id, f); }
 async function salvarFrota() { await S.store.set('frota', 'lista', { veiculos: S.frota }); }
 
@@ -278,7 +278,7 @@ async function iniciar() {
       <button class="btn" data-act="desconectar">Voltar ao modo local</button></div>`;
     return;
   }
-  try { await carregarBase(); }
+  try { await carregarBase(); atualizarPortaisAoAbrir(); }
   catch (e) { S.rota = 'ajustes'; $app.innerHTML = moldura(ehPermissao(e) ? telaErroPermissao(e) : `<div class="card erro">Erro ao carregar: ${esc(e.message)}</div>`); return; }
   window.addEventListener('hashchange', rotear);
   rotear();
@@ -305,7 +305,7 @@ function telaLogin(erro) {
       if (pnf) return iniciarNF(pnf);
       if (ehContaFuncionario()) return telaSemAcessoFunc();
       await verificarSocio();
-      await carregarBase(); window.addEventListener('hashchange', rotear); rotear();
+      await carregarBase(); atualizarPortaisAoAbrir(); window.addEventListener('hashchange', rotear); rotear();
     }
     catch (e) { telaLogin('E-mail ou senha incorretos.'); }
   };
@@ -1165,6 +1165,8 @@ async function definirExtra(fid, dia, min) {
   status('Salvo ✓'); redesenhar(() => telaPontoEquipe(S.ctxPonto));
 }
 let timerPortal = null;
+// ao abrir o app geral, o administrador atualiza o app dos funcionários (serviços, escala, comunicados…)
+function atualizarPortaisAoAbrir() { if (!S.leitura) setTimeout(() => publicarPortais(true).catch(() => {}), 4000); }
 function agendarPortal() { if (!S.acessos || !S.acessos.length) return; clearTimeout(timerPortal); timerPortal = setTimeout(() => publicarPortais(true).catch(() => {}), 4000); }
 
 // ----- tela do administrador: #/ponto/AAAA-MM -----
@@ -1636,6 +1638,7 @@ function blocoNFFunc(nfs, portal) {
         <label>Rua / endereço<input name="endereco" autocomplete="off"></label>
         <label>CPF/CNPJ<input name="doc" inputmode="numeric" autocomplete="off"></label>
         <div class="duas-col"><label>Modelo do carro<input name="modelo" autocomplete="off"></label><label>Placa<input name="placa" required autocapitalize="characters" autocomplete="off" style="text-transform:uppercase"></label></div>
+        ${servs.length ? '' : '<p class="mini">A lista de serviços ainda não chegou ao seu app: escreva o serviço em "Outro".</p>'}
         <label>Serviço<select name="servico" required><option value="">escolha…</option>${servs.map((sv) => `<option value="${esc(sv.nome)}" data-valor="${sv.valor}">${esc(sv.nome)}${/^r\$/i.test(sv.nome.trim()) ? '' : ' · ' + brl(sv.valor)}</option>`).join('')}<option value="__outro">Outro (escrever)</option></select></label>
         <label class="nf-outro" hidden>Qual serviço<input name="servicoOutro"></label>
         <label>Valor (R$)<input name="valor" inputmode="decimal" required placeholder="0,00"></label>
