@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.38.0';
+const VERSAO = '2.39.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -992,9 +992,10 @@ service cloud.firestore {
     }
     // comunicados (PDFs): só os publicados e endereçados ao funcionário
     function veComunicado(d) {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
-        && d.publicado == true && (d.todos == true || acesso().funcId in d.para);
+      return request.auth != null && d.publicado == true
+        && ((exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
+              && (d.todos == true || acesso().funcId in d.para))
+            || perfilNF());
     }
     match /comunicados/{id} {
       allow read: if veComunicado(resource.data);
@@ -1005,7 +1006,8 @@ service cloud.firestore {
     // confirmação de leitura: o funcionário só registra a própria, com a hora do servidor
     match /comunicadosLidos/{id} {
       allow create, update: if request.resource.data.fid is string
-        && funcionario(request.resource.data.fid)
+        && (funcionario(request.resource.data.fid)
+            || (perfilNF() && request.resource.data.fid == 'nf:' + request.auth.token.email))
         && id == request.resource.data.com + '_' + request.resource.data.fid
         && request.resource.data.em == request.time;
     }
@@ -1368,13 +1370,7 @@ async function telaFuncionario(msg) {
       + (es.folgas && es.folgas.some((d) => d >= hoje) ? `<p class="mini">Suas folgas pelo sábado trabalhado: <b>${es.folgas.filter((d) => d >= hoje).map((d) => `${nomeDia(d)} ${dataBR(d).slice(0, 5)}`).join(', ')}</b>.</p>` : (hoje < es.desde ? `<p class="mini">A escala 5x2, com folga depois do sábado trabalhado, começa em ${dataBR(es.desde)}.</p>` : ''))
     : '';
   const coms = (portal && portal.comunicados) || [];
-  let lidos = new Set(); try { lidos = new Set(JSON.parse(localStorage.getItem('anita.comLidos') || '[]')); } catch (e) { /* sem armazenamento */ }
-  const naoLidos = coms.filter((c) => !lidos.has(c.id)).length;
-  const quando = (c) => c.publicadoEm || c.criado, limiteNovo = new Date(Date.now() - 3 * 864e5).toISOString();
-  const recentes = coms.filter((c) => quando(c) >= limiteNovo), antigos = coms.filter((c) => quando(c) < limiteNovo);
-  const linhaCom = (c) => `<button class="com-linha ${lidos.has(c.id) ? '' : 'novo'}" data-act="comAbrirFunc" data-id="${c.id}" data-partes="${c.partes}" data-arq="${esc(c.nomeArq || '')}"><span><b>${esc(c.titulo)}</b>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>${new Date(quando(c)).toLocaleDateString('pt-BR')}${lidos.has(c.id) ? '' : ' · <em>novo</em>'}</small></span><i>📄</i></button>`;
-  const blocoComsNovos = recentes.length ? `<section class="card com-func com-destaque" id="comunicados-novos"><h3>📢 Comunicado${recentes.length > 1 ? 's' : ''} novo${recentes.length > 1 ? 's' : ''}</h3>${recentes.map(linhaCom).join('')}</section>` : '';
-  const blocoComs = `<section class="card com-func" id="comunicados"><h3>📢 Comunicados</h3>${antigos.length ? antigos.map(linhaCom).join('') : `<p class="mini">${recentes.length ? 'Os comunicados novos estão lá em cima, logo abaixo do ponto.' : 'Nenhum comunicado no momento.'}</p>`}</section>`;
+  const { naoLidos, blocoComsNovos, blocoComs } = blocosComunicados(coms, 'logo abaixo do ponto');
   $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></span></div><span class="topo-dir">${pf.nf ? `<a class="com-ic" href="#notas" data-act="nfIr" title="Notas fiscais">🧾${nfProntas ? `<em>${nfProntas}</em>` : ''}</a>` : ''}<a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
   <main class="func-app">
     <section class="card">
@@ -1551,6 +1547,16 @@ async function telaEscala(mk) {
   S.ctxEscala = mk;
 }
 
+function blocosComunicados(coms, ondeNovos) {
+  let lidos = new Set(); try { lidos = new Set(JSON.parse(localStorage.getItem('anita.comLidos') || '[]')); } catch (e) { /* sem armazenamento */ }
+  const naoLidos = coms.filter((c) => !lidos.has(c.id)).length;
+  const quando = (c) => c.publicadoEm || c.criado, limiteNovo = new Date(Date.now() - 3 * 864e5).toISOString();
+  const recentes = coms.filter((c) => quando(c) >= limiteNovo), antigos = coms.filter((c) => quando(c) < limiteNovo);
+  const linhaCom = (c) => `<button class="com-linha ${lidos.has(c.id) ? '' : 'novo'}" data-act="comAbrirFunc" data-id="${c.id}" data-partes="${c.partes}" data-arq="${esc(c.nomeArq || '')}"><span><b>${esc(c.titulo)}</b>${c.descricao ? `<small>${esc(c.descricao)}</small>` : ''}<small>${new Date(quando(c)).toLocaleDateString('pt-BR')}${lidos.has(c.id) ? '' : ' · <em>novo</em>'}</small></span><i>📄</i></button>`;
+  const blocoComsNovos = recentes.length ? `<section class="card com-func com-destaque" id="comunicados-novos"><h3>📢 Comunicado${recentes.length > 1 ? 's' : ''} novo${recentes.length > 1 ? 's' : ''}</h3>${recentes.map(linhaCom).join('')}</section>` : '';
+  const blocoComs = `<section class="card com-func" id="comunicados"><h3>📢 Comunicados</h3>${antigos.length ? antigos.map(linhaCom).join('') : `<p class="mini">${recentes.length ? `Os comunicados novos estão lá em cima, ${ondeNovos}.` : 'Nenhum comunicado no momento.'}</p>`}</section>`;
+  return { naoLidos, blocoComsNovos, blocoComs };
+}
 // ---------- NOTAS FISCAIS ----------
 // nfs/{id}: pedido do funcionário → terceirizada emite e anexa o PDF → funcionário envia ao cliente
 // arquivos em nfsArq/{id}_anexo_{i} (cartão CNPJ etc.) e nfsArq/{id}_nf_{i} (PDF da nota)
@@ -1764,6 +1770,9 @@ async function telaNF() {
   try { localStorage.setItem('anita.nfVistosNF', JSON.stringify(pend.map((n) => n.id))); } catch (e) { /* sem armazenamento */ }
   marcarIcone(pend.length);
   document.title = (pend.length ? `(${pend.length}) ` : '') + 'Notas fiscais · Anita';
+  let coms = [];
+  try { coms = (await S.store.comunicadosPublicados()).map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao || '', criado: c.criado, publicadoEm: c.publicadoEm || c.criado, partes: c.partes, nomeArq: c.nomeArq })).sort((a, b) => (a.publicadoEm < b.publicadoEm ? 1 : -1)); } catch (e) { /* regras ainda não publicadas */ }
+  const { naoLidos, blocoComsNovos, blocoComs } = blocosComunicados(coms, 'no topo');
   const cardPend = (n) => `<div class="card nf-emitir"><div class="nf-cab"><b>${nfTitulo(n)}</b><span>${brl(n.valor)}</span></div>
     ${nfDetalhe(n)}
     <form class="fEmitir" data-id="${n.id}">
@@ -1776,12 +1785,14 @@ async function telaNF() {
     ${n.solicitanteFone ? `<a class="btn link mini" target="_blank" rel="noopener" href="${waLink(n.solicitanteFone, `Olá ${n.solicitanteNome || ''}! A nota fiscal de ${n.cliente} (${n.placa}) está pronta no app do Anita para enviar ao cliente.`)}">Avisar ${esc(n.solicitanteNome || 'o funcionário')} pelo WhatsApp</a>` : ''}
     ${n.status === 'emitida' ? `<form class="fEmitir" data-id="${n.id}"><label>Corrigir: enviar outro PDF<input type="file" name="pdf" accept="application/pdf,.pdf" required></label><label>Número da NF<input name="numero" value="${esc((n.nf || {}).numero || '')}"></label><button class="btn link">Substituir PDF</button></form>` : ''}
   </details>`;
-  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Notas fiscais</b><small>Anita Parking · ${esc(S.nfPerfil.nome || '')}</small></span></div><span class="topo-dir"><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
+  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Notas fiscais</b><small>Anita Parking · ${esc(S.nfPerfil.nome || '')}</small></span></div><span class="topo-dir"><a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
   <main class="func-app">
     ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}
+    ${blocoComsNovos}
     ${S.nfAviso || ''}
     <div class="abas-nf"><a href="#/pendentes" class="${aba === 'pendentes' ? 'ativo' : ''}">A emitir <em>${pend.length}</em></a><a href="#/emitidas" class="${aba === 'emitidas' ? 'ativo' : ''}">Emitidas</a></div>
     ${aba === 'pendentes' ? (pend.length ? pend.map(cardPend).join('') : '<section class="card"><p>✅ Nenhuma nota para emitir agora.</p></section>') : (feitas.length ? feitas.map(cardFeita).join('') : '<section class="card"><p class="mini">Nenhuma nota emitida ainda.</p></section>')}
+    ${blocoComs}
     <section class="card mini">${botaoAvisos()}<p class="mini">Com o app aberto (ou instalado na tela inicial e com os avisos ativados), você recebe um aviso a cada nova solicitação.</p>
       <details class="senha"><summary>Trocar minha senha</summary><form id="fSenha" class="linha"><input type="password" name="senha" minlength="6" required autocomplete="new-password" placeholder="nova senha (6+)"><button class="btn">Trocar</button></form></details></section>
   </main>`;
@@ -2096,7 +2107,8 @@ async function telaComunicados() {
   if (!S.acessos) S.acessos = await S.store.list('equipeAcesso').catch(() => []);
   const lidos = {}; for (const l of await S.store.list('comunicadosLidos').catch(() => [])) (lidos[l.com] = lidos[l.com] || {})[l.fid] = typeof l.em === 'number' ? l.em : l.em && l.em.toMillis ? l.em.toMillis() : 0;
   const comAcesso = new Set(S.acessos.map((a) => a.funcId));
-  const alvo = (c) => funcs.filter((f) => (c.todos || (c.para || []).includes(f.id)) && (!comAcesso.size || comAcesso.has(f.id)));
+  const perfisNF = (await S.store.list('perfisNF').catch(() => [])).map((p) => ({ id: 'nf:' + p.id, nome: (p.nome || p.id) + ' (notas fiscais)' }));
+  const alvo = (c) => [...funcs.filter((f) => (c.todos || (c.para || []).includes(f.id)) && (!comAcesso.size || comAcesso.has(f.id))), ...perfisNF];
   const hora = (ms) => ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às') : '';
   const leituras = (c) => { const a = alvo(c), l = lidos[c.id] || {}; return { a, l, n: a.filter((f) => l[f.id]).length }; };
   const nome = (id) => ((S.funcs.find((x) => x.id === id) || {}).nome || '?').split(' ')[0];
@@ -2105,7 +2117,7 @@ async function telaComunicados() {
   const kb = (n) => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.round(n / 1e3) + ' KB';
   const cards = lista.map((c) => `<details class="card com-item ${c.publicado ? '' : 'oculto'}">
       <summary><span>${c.publicado ? '🟢' : '⚪'} <b>${esc(c.titulo)}</b></span><small>${new Date(c.criado).toLocaleDateString('pt-BR')} · ${c.publicado ? (c.todos ? 'todos' : (c.para || []).map(nome).join(', ') || 'ninguém') : 'oculto'}${c.publicado ? (() => { const r = leituras(c); return ` · 👁 <b>${r.n} de ${r.a.length}</b> abriram`; })() : ''}</small></summary>
-      ${c.publicado ? (() => { const r = leituras(c); return `<div class="com-leit"><b>Quem abriu</b>${r.a.map((f) => `<div class="${r.l[f.id] ? 'ok' : 'nao'}"><span>${r.l[f.id] ? '✅' : '⏳'} ${esc(f.nome.split(' ')[0])}</span><small>${r.l[f.id] ? 'abriu em ' + hora(r.l[f.id]) : 'ainda não abriu'}</small></div>`).join('') || '<p class="mini">Ninguém com acesso ao app entre os destinatários.</p>'}</div>`; })() : ''}
+      ${c.publicado ? (() => { const r = leituras(c); return `<div class="com-leit"><b>Quem abriu</b>${r.a.map((f) => `<div class="${r.l[f.id] ? 'ok' : 'nao'}"><span>${r.l[f.id] ? '✅' : '⏳'} ${esc(f.id.startsWith('nf:') ? f.nome : f.nome.split(' ')[0])}</span><small>${r.l[f.id] ? 'abriu em ' + hora(r.l[f.id]) : 'ainda não abriu'}</small></div>`).join('') || '<p class="mini">Ninguém com acesso ao app entre os destinatários.</p>'}</div>`; })() : ''}
       <form class="fComEdit" data-id="${c.id}">
         <label>Título <input name="titulo" value="${esc(c.titulo)}" required></label>
         <label>Descrição (opcional) <input name="descricao" value="${esc(c.descricao || '')}"></label>
@@ -2124,7 +2136,7 @@ async function telaComunicados() {
       <fieldset class="destinos"><legend>Para quem</legend>${destinos(null)}</fieldset>
       <button class="btn">Enviar comunicado</button>
     </form>
-    <p class="mini">Os funcionários veem os comunicados no ícone 📢 do app do ponto. Desmarque "Visível" para esconder sem apagar.</p>
+    <p class="mini">Os funcionários veem os comunicados no ícone 📢 do app do ponto. Quem emite as notas fiscais recebe todos os comunicados visíveis. Desmarque "Visível" para esconder sem apagar.</p>
   </section>
   <h3>Comunicados (${lista.length})</h3>${cards || '<p class="mini">Nenhum comunicado ainda.</p>'}`;
   $app.innerHTML = moldura(corpo, 'Comunicados');
@@ -3042,7 +3054,8 @@ $app.addEventListener('click', async (ev) => {
     case 'comAbrirFunc': { await abrirComunicado(el.dataset.id, Number(el.dataset.partes), el.dataset.arq, el);
       try {
         const av = new Set(JSON.parse(localStorage.getItem('anita.comAvisados') || '[]'));
-        if (!av.has(el.dataset.id) && S.perfil && S.perfil.funcId) { await S.store.marcarLido(el.dataset.id, S.perfil.funcId); av.add(el.dataset.id); localStorage.setItem('anita.comAvisados', JSON.stringify([...av])); }
+        const quemLe = S.modoNF ? 'nf:' + String((S.store.user && S.store.user.email) || S.nfPerfil.email || '').toLowerCase() : S.perfil && S.perfil.funcId;
+        if (!av.has(el.dataset.id) && quemLe && quemLe !== 'nf:') { await S.store.marcarLido(el.dataset.id, quemLe); av.add(el.dataset.id); localStorage.setItem('anita.comAvisados', JSON.stringify([...av])); }
       } catch (e) { /* confirmação de leitura fica para a próxima abertura */ } el.classList.remove('novo'); const em = el.querySelector('em'); if (em) em.parentNode.innerHTML = em.parentNode.innerHTML.replace(' · <em>novo</em>', ''); const b = document.querySelector('.com-ic em'); if (b) { const n = Number(b.textContent) - 1; if (n > 0) b.textContent = n; else b.remove(); } break; }
     case 'comAbrir': { const c = await S.store.get('comunicados', el.dataset.id); if (c) await abrirComunicado(el.dataset.id, c.partes, c.nomeArq, el); break; }
     case 'comTodos': el.closest('fieldset').querySelectorAll('[name=para]').forEach((x) => { x.disabled = el.checked; if (el.checked) x.checked = false; }); break;

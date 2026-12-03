@@ -40,6 +40,7 @@ class LocalStore {
     for (const c of campos) { const [a, b] = c.split('.'); if (b) o[a] = { ...(o[a] || {}), [b]: Date.now() }; else o[a] = Date.now(); }
     await this.set(col, id, junta ? { ...((await this.get(col, id)) || {}), ...o } : o);
   }
+  async comunicadosPublicados() { return (await this.list('comunicados')).filter((c) => c.publicado); }
   async perfilNF() { try { return JSON.parse(localStorage.getItem('anita.localNF') || 'null'); } catch { return null; } }
   async marcarLido(com, fid) { localStorage.setItem(`${LS_PREFIX}comunicadosLidos/${com}_${fid}`, JSON.stringify({ com, fid, em: Date.now() })); }
   async listPonto(fid, de, ate) { return this._pl(fid).filter((m) => m.dia >= de && m.dia <= ate).sort((a, b) => a.ts - b.ts); }
@@ -97,6 +98,10 @@ class FirebaseStore {
     const fs = this.fs, o = limpa(data);
     for (const c of campos) { const [a, b] = c.split('.'); if (b) o[a] = { ...(o[a] || {}), [b]: fs.serverTimestamp() }; else o[a] = fs.serverTimestamp(); }
     return this._('gravar', `${col}/${id}`, () => (junta ? fs.updateDoc(fs.doc(this.db, col, id), o) : fs.setDoc(fs.doc(this.db, col, id), o)));
+  }
+  async comunicadosPublicados() {
+    const fs = this.fs;
+    return this._('ler', 'comunicados', async () => { const q = await fs.getDocs(fs.query(fs.collection(this.db, 'comunicados'), fs.where('publicado', '==', true))); return q.docs.map((d) => ({ id: d.id, ...d.data() })); });
   }
   async perfilNF() { try { return this.user && this.user.email ? await this.get('perfisNF', this.user.email.toLowerCase()) : null; } catch (e) { return null; } }
   async marcarLido(com, fid) {
