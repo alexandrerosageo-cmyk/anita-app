@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.39.0';
+const VERSAO = '2.40.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1161,17 +1161,35 @@ function escalaParaFunc(f) {
   return out;
 }
 // banco de horas do mês: saldo (trabalhado − previsto) dos dias com marcação que não foram pagos como extra
+// sábado curto: na semana em que trabalha no sábado a escala soma menos que o limite semanal (ex.: 39h21 de 42h).
+// Essa diferença não vira saldo negativo: fica "a compensar" no mês e é abatida das horas a mais trabalhadas
+// no mesmo mês (ex.: quando cobre a folga de um colega na quarta). Só o que passar disso vai para o banco.
+// dias: [{ iso, livre }] com livre = saldo do dia que não foi pago como extra (só dias com marcação)
+function compensaSabados(dias, h) {
+  const porSemana = {}; let falta = 0;
+  for (const d of dias) {
+    if (new Date(d.iso + 'T12:00').getDay() !== 6) continue; // só sábados trabalhados
+    const seg = E.addDias(d.iso, -5);
+    let prev = 0; for (let i = 0; i < 6; i++) { const e = P.expediente(h, E.addDias(seg, i)); prev += e ? e.previsto : 0; }
+    const f = Math.max(0, E.limites(d.iso, ctxEscala()).semana - prev);
+    if (f) { porSemana[seg] = { falta: f }; falta += f; }
+  }
+  const pos = dias.reduce((a, d) => a + Math.max(0, d.livre), 0);
+  const total = Math.min(falta, pos);
+  return { total, falta, porSemana };
+}
 async function bancoHoras(f, mk) {
   const [y, m] = mk.split('-').map(Number), ult = new Date(y, m, 0).getDate(), M = await mes(mk);
   const marcas = await S.store.listPonto(f.id, `${mk}-01`, `${mk}-${C.pad(ult)}`).catch(() => []);
   const h = horarioEfetivo(f, `${mk}-01`, `${mk}-${C.pad(ult)}`);
-  let saldo = 0, dias = 0, pagoMin = 0;
+  let saldo = 0, dias = 0, pagoMin = 0; const livres = [];
   for (const d of P.porDia(marcas)) {
     const sd = P.saldoDia(d, h);
     const pg = minPagos(M, f.id, d.dia, sd.saldo);
-    pagoMin += pg; saldo += sd.saldo - pg; dias++;
+    pagoMin += pg; saldo += sd.saldo - pg; dias++; livres.push({ iso: d.dia, livre: sd.saldo - pg });
   }
-  return { saldo, dias, pagoMin };
+  const cs = compensaSabados(livres, h);
+  return { saldo: saldo - cs.total, dias, pagoMin, compSabado: cs.total, faltaSabado: cs.falta };
 }
 // paga como extra parte (ou todo) do saldo do dia; o restante fica no banco de horas
 async function definirExtra(fid, dia, min) {
@@ -1216,16 +1234,18 @@ async function telaPontoEquipe(mk) {
     }
     const trab = linhas.reduce((a, l) => a + l.trab, 0), prev = linhas.reduce((a, l) => a + l.previsto, 0);
     const nSemAlm = linhas.filter((l) => l.semAlmoco).length, nInc = linhas.filter((l) => l.incompleto).length;
-    const banco = linhas.filter((l) => l.dd.marcas.length).reduce((a, l) => a + l.saldo - l.pagoMin, 0);
+    const cs = compensaSabados(linhas.filter((l) => l.dd.marcas.length).map((l) => ({ iso: l.iso, livre: l.saldo - l.pagoMin })), h);
+    const banco = linhas.filter((l) => l.dd.marcas.length).reduce((a, l) => a + l.saldo - l.pagoMin, 0) - cs.total;
+    for (const l of linhas) { const dow = new Date(l.iso + 'T12:00').getDay(); if (dow === 6 && l.dd.marcas.length) { const w = cs.porSemana[E.addDias(l.iso, -5)]; if (w) l.sabComp = w; } }
     const pagoR = linhas.filter((l) => l.pago).reduce((a, l) => a + (((M.folha[f.id].extras.find((e) => e.ponto === l.iso)) || {}).valor || 0), 0);
     const cel = (l, k) => { const x = l.dd.por[k]; return `<input type="time" class="hora-in ${x && x.ok === false ? 'neg' : ''} ${x && x.manual ? 'manual' : ''}" data-pm="${f.id}" data-dia="${l.iso}" data-tipo="${k}" data-id="${x ? x.id : ''}" value="${x ? P.horaDe(x.ts) : ''}" title="${x ? (x.manual ? 'ajustado pelo administrador' : x.dist != null ? `${x.dist} m do local` : '') : 'sem marcação'}">`; };
     blocos.push(`<section class="card" id="pt-${f.id}"><h3>${esc(f.nome)} <small>${temH ? esc(resumoHorario(f)) : '<span class="neg">sem horário: cadastre na ficha (Equipe)</span>'}</small></h3>
       <div class="kpis"><div class="kpi"><small>Trabalhado</small><b>${P.fmtHoras(trab)}</b><small>previsto ${P.fmtHoras(prev)}</small></div>
-        <div class="kpi"><small>Banco de horas</small><b class="${banco > 0 ? 'pos' : banco < 0 ? 'neg' : ''}">${P.fmtSaldo(banco)}</b><small>no mês</small></div>
+        <div class="kpi"><small>Banco de horas</small><b class="${banco > 0 ? 'pos' : banco < 0 ? 'neg' : ''}">${P.fmtSaldo(banco)}</b><small>no mês${cs.falta ? ` · sábados: ${P.fmtHoras(cs.total)} de ${P.fmtHoras(cs.falta)} compensadas` : ''}</small></div>
         <div class="kpi"><small>Pago como extra</small><b>${brl(pagoR)}</b></div></div>
       ${nSemAlm || nInc ? `<p class="mini alerta">⚠ ${nSemAlm ? `${nSemAlm} dia${nSemAlm > 1 ? 's' : ''} sem marcar o almoço (o intervalo previsto foi descontado do banco)` : ''}${nSemAlm && nInc ? ' · ' : ''}${nInc ? `${nInc} dia${nInc > 1 ? 's' : ''} com marcação incompleta` : ''}. Linhas em amarelo: confira e corrija se for o caso.</p>` : ''}
       ${linhas.length ? `<div class="rola"><table class="tab ponto-tab"><thead><tr><th>Dia</th><th>Entr.</th><th>Alm.</th><th>Volta</th><th>Saída</th><th class="r">Trab.</th><th class="r">Saldo</th><th>Extra</th></tr></thead><tbody>
-      ${linhas.map((l) => `<tr class="${l.pago ? 'pago' : ''} ${l.semAlmoco || l.incompleto ? 'pt-falta' : ''}"><td>${l.iso.slice(8)}/${l.iso.slice(5, 7)}<small>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(l.iso + 'T12:00').getDay()]}</small>${l.cobre ? `<small class="tag-cob">cobre férias de ${esc(((S.funcs.find((x) => x.id === l.cobre.de) || {}).nome || '').split(' ')[0])} · ${l.cobre.forma === 'extra' ? 'pagar extra' : l.cobre.forma === 'nenhuma' ? 'sem extra' : 'banco'}</small>` : ''}${l.ferias ? '<small class="tag-cob">férias</small>' : ''}</td>${P.TIPOS.map(([k]) => `<td>${cel(l, k)}</td>`).join('')}
+      ${linhas.map((l) => `<tr class="${l.pago ? 'pago' : ''} ${l.semAlmoco || l.incompleto ? 'pt-falta' : ''}"><td>${l.iso.slice(8)}/${l.iso.slice(5, 7)}<small>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(l.iso + 'T12:00').getDay()]}</small>${l.cobre ? `<small class="tag-cob">cobre férias de ${esc(((S.funcs.find((x) => x.id === l.cobre.de) || {}).nome || '').split(' ')[0])} · ${l.cobre.forma === 'extra' ? 'pagar extra' : l.cobre.forma === 'nenhuma' ? 'sem extra' : 'banco'}</small>` : ''}${l.ferias ? '<small class="tag-cob">férias</small>' : ''}${l.sabComp ? `<small class="tag-cob" title="a semana com sábado soma menos que o limite semanal; horas a mais no mês (ex.: cobrindo folga) compensam isso antes de ir para o banco">sábado curto: ${P.fmtHoras(l.sabComp.falta)} a compensar no mês</small>` : ''}</td>${P.TIPOS.map(([k]) => `<td>${cel(l, k)}</td>`).join('')}
         <td class="r">${P.fmtHoras(l.trab)}${l.semAlmoco ? `<small class="alerta">sem almoço: −${l.almocoPrevisto} min</small>` : l.incompleto ? '<small class="alerta">marcação incompleta</small>' : ''}</td><td class="r ${l.saldo > 0 ? 'pos' : l.saldo < 0 ? 'neg' : ''}">${l.dd.marcas.length ? P.fmtSaldo(l.saldo) : '—'}</td>
         <td>${l.saldo > 0 || l.pago ? `<div class="extra-cel"><input class="hora-in" inputmode="numeric" data-pextra="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}" value="${l.pagoMin ? P.minParaHora(l.pagoMin) : ''}" placeholder="0:00" title="horas a pagar (até ${P.fmtHoras(Math.max(0, l.saldo))})"><button class="btn link mini" data-act="extraTudo" data-f="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}">tudo</button>
           <small>${l.pagoMin ? `paga ${P.fmtHoras(l.pagoMin)} = ${brl(l.pagoValor)}${l.saldo - l.pagoMin > 0 ? ` · banco ${P.fmtHoras(l.saldo - l.pagoMin)}` : ''}` : `tudo no banco · pagar tudo: ${brl(P.valorExtra(Math.max(0, l.saldo), f.salario, S.divisorHora))}`}</small></div>` : ''}</td></tr>`).join('')}
@@ -1237,7 +1257,7 @@ async function telaPontoEquipe(mk) {
   <p><a href="#/equipe" class="btn link">‹ Equipe</a></p>
   <div class="navdata"><a class="btn ic" href="#/ponto/${somaMes(mk, -1)}">‹</a><b>Ponto de ${nomeMes(mk)}</b><a class="btn ic" href="#/ponto/${somaMes(mk, 1)}">›</a></div>
   ${blocos.join('')}
-  <p class="mini">Toque num horário para corrigir (apagar o campo remove a marcação). Em vermelho: marcado fora do local. Saldo positivo vai para o banco de horas; em "Extra", digite quantas horas daquele dia pagar (ex.: 1:30) ou toque em "tudo" — o que não for pago fica no banco (50% nas 2 primeiras horas, 100% nas demais; hora = salário ÷ divisor, hoje ${S.divisorHora || 220}).</p>
+  <p class="mini">Toque num horário para corrigir (apagar o campo remove a marcação). Em vermelho: marcado fora do local. Saldo positivo vai para o banco de horas. As horas a mais do mês (ex.: cobrindo a folga de um colega) primeiro compensam o que os sábados curtos deixaram faltar na semana — isso nunca fica negativo; em "Extra", digite quantas horas daquele dia pagar (ex.: 1:30) ou toque em "tudo" — o que não for pago fica no banco (50% nas 2 primeiras horas, 100% nas demais; hora = salário ÷ divisor, hoje ${S.divisorHora || 220}).</p>
   <section class="card"><h3>Local de trabalho e horário dos botões</h3>
     <p>${local.lat != null ? `Local definido em ${local.lat.toFixed(5)}, ${local.lng.toFixed(5)} · <a href="https://maps.google.com/?q=${local.lat},${local.lng}" target="_blank" rel="noopener">ver no mapa</a>` : '<b class="neg">Local ainda não definido: os funcionários não conseguem bater o ponto.</b>'}</p>
     <button class="btn" data-act="pontoLocalAqui">📍 Usar minha localização atual (estando no estacionamento)</button>
@@ -1353,7 +1373,8 @@ async function telaFuncionario(msg) {
         <div class="kpis"><div class="kpi"><small>${nomeMes(mkDe(hoje)).split(' ')[0]}</small><b class="${bm && bm.saldo > 0 ? 'pos' : bm && bm.saldo < 0 ? 'neg' : ''}">${P.fmtSaldo(bm ? bm.saldo : 0)}</b><small>${bm ? bm.dias : 0} ${bm && bm.dias === 1 ? "dia" : "dias"} com ponto</small></div>
         ${ba ? `<div class="kpi"><small>${nomeMes(somaMes(mkDe(hoje), -1)).split(' ')[0]}</small><b class="${ba.saldo > 0 ? 'pos' : ba.saldo < 0 ? 'neg' : ''}">${P.fmtSaldo(ba.saldo)}</b><small>mês anterior</small></div>` : ''}</div>
         ${v.extrasHoras ? `<p class="mini">Horas extras aprovadas para pagamento no mês: <b>${brl(v.extrasHoras)}</b>.</p>` : ''}
-        <p class="mini">Saldo = horas trabalhadas − horas previstas na sua escala. As horas a mais podem ser compensadas ou pagas como extra, quando aprovadas.</p></div>`;
+        ${bm && bm.faltaSabado ? `<p class="mini">Sábado mais curto: neste mês ${P.fmtHoras(bm.faltaSabado)} a compensar, ${P.fmtHoras(bm.compSabado || 0)} já compensadas com horas a mais (ex.: cobrindo a folga de um colega).</p>` : ''}
+        <p class="mini">Saldo = horas trabalhadas − horas previstas na sua escala. As horas a mais do mês primeiro compensam o sábado mais curto; o que passar disso vai para o banco. O banco nunca fica negativo por causa do sábado.</p></div>`;
     })()}
     <p class="mini">Premiação e bônus são pagos no dia ${dataBR(v.diaPg).slice(0, 5)}. Atualizado às ${new Date(portal.atualizado).toLocaleTimeString('pt-BR').slice(0, 5)} de ${new Date(portal.atualizado).toLocaleDateString('pt-BR').slice(0, 5)}.</p>`
     : '<p class="mini">Os números do dia ainda não foram publicados.</p>';
