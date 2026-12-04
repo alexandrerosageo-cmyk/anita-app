@@ -483,3 +483,4 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .cp-hist small { color: #777; }
 .cp-st { white-space: nowrap; font-size: .8rem; } .cp-st.ok { color: #1d7a3e; } .cp-st.pend { color: #8a5a00; } .cp-st.canc { color: #999; }
 .topo .quem { opacity: .75; font-size: .7rem; }
+.tol-hoje { color: #1d5fa8 !important; font-weight: 600; }

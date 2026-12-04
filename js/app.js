@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.40.1';
+const VERSAO = '2.41.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1162,6 +1162,7 @@ async function publicarPortais(silencioso) {
     doc.servicos = (S.cfg.precos || []).filter((p) => p.nome && Number(p.valor) > 0).map((p) => ({ nome: p.nome, valor: Number(p.valor) })).sort((a, b) => a.valor - b.valor);
     doc.nfWhats = nfWhats;
     doc.produtos = produtosCfg();
+    doc.tolerancias = {}; for (let i = -1; i <= 45; i++) { const dia = E.addDias(hojeISO(), i), t = tolEspDe(fid, dia); if (t) doc.tolerancias[dia] = t; }
     doc.comunicados = coms.filter((c) => c.todos || (c.para || []).includes(fid)).map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao || '', criado: c.criado, publicadoEm: c.publicadoEm || c.criado, partes: c.partes, nomeArq: c.nomeArq }));
     await S.store.set('portal', fid, doc); n++;
   }
@@ -1194,6 +1195,44 @@ function compensaSabados(dias, h) {
   const pos = dias.reduce((a, d) => a + Math.max(0, d.livre), 0);
   const total = Math.min(falta, pos);
   return { total, falta, porSemana };
+}
+// ---------- tolerância especial do ponto (dia + funcionários) ----------
+// cfg.tolEsp = [{ id, dia, funcs: [ids] | [] (todos), antes, depois, motivo }]
+const tolEspDe = (fid, dia, cfg = S.cfg) => {
+  const l = ((cfg && cfg.tolEsp) || []).filter((t) => t.dia === dia && (!t.funcs || !t.funcs.length || t.funcs.includes(fid)));
+  return l.length ? { antes: Math.max(...l.map((t) => Number(t.antes) || 0)), depois: Math.max(...l.map((t) => Number(t.depois) || 0)), motivo: l.map((t) => t.motivo).filter(Boolean).join(' · ') } : null;
+};
+// a janela do dia: a combinada, ampliada pela tolerância especial (nunca diminui)
+const janelaComTol = (local, tol) => (tol ? { ...local, antes: Math.max(Number(local.antes ?? P.JANELA_PADRAO.antes), tol.antes), depois: Math.max(Number(local.depois ?? P.JANELA_PADRAO.depois), tol.depois) } : local);
+function blocoTolEsp(funcs, jan) {
+  const hoje = hojeISO(), lista = ((S.cfg.tolEsp || []).filter((t) => t.dia >= hoje)).sort((a, b) => a.dia.localeCompare(b.dia));
+  const nome = (id) => ((S.funcs.find((x) => x.id === id) || {}).nome || '?').split(' ')[0];
+  return `<section class="card"><h3>Tolerância especial em um dia</h3>
+    <p class="mini">Para um dia específico (chuva, trânsito, evento…), libere os botões mais cedo e/ou até mais tarde só para quem você escolher. Vale além da tolerância combinada (${jan.antes} min antes · ${jan.depois} min depois).</p>
+    ${lista.length ? lista.map((t) => `<div class="item-folha"><span class="fixo-desc"><b>${dataBR(t.dia)}</b> · ${t.funcs && t.funcs.length ? t.funcs.map(nome).join(', ') : 'todos'} · ${t.antes} min antes · ${t.depois} min depois${t.motivo ? ` · <i>${esc(t.motivo)}</i>` : ''}</span>${S.leitura ? '' : `<button class="btn link mini perigo" data-act="tolDel" data-id="${t.id}">remover</button>`}</div>`).join('') : '<p class="mini">Nenhuma tolerância especial marcada.</p>'}
+    ${S.leitura ? '' : `<form id="fTolEsp">
+      <div class="grade-folha">
+        <label>Dia<input type="date" name="dia" value="${hoje}" min="${hoje}" required></label>
+        <label>Liberar antes da entrada (min)<input name="antes" inputmode="numeric" value="${Math.max(60, jan.antes)}" required></label>
+        <label>Até depois da saída (min)<input name="depois" inputmode="numeric" value="${jan.depois}" required></label>
+        <label>Motivo (opcional)<input name="motivo" placeholder="ex.: greve de ônibus"></label>
+      </div>
+      <fieldset class="destinos"><legend>Para quem</legend><label class="chk"><input type="checkbox" name="todos" checked data-act="comTodos"> <b>Todos</b></label>${funcs.map((f) => `<label class="chk"><input type="checkbox" name="para" value="${f.id}" disabled> ${esc(f.nome.split(' ')[0])}</label>`).join('')}</fieldset>
+      <button class="btn">Marcar tolerância</button>
+    </form>`}
+  </section>`;
+}
+function ligarTolEsp() {
+  const fm = document.getElementById('fTolEsp'); if (!fm) return;
+  fm.onsubmit = async (ev) => {
+    ev.preventDefault(); if (S.leitura) return toast('Seu acesso é só de visualização', true);
+    const fd = new FormData(fm), todos = fd.get('todos') === 'on', para = todos ? [] : fd.getAll('para');
+    if (!todos && !para.length) return toast('Escolha para quem vale', true);
+    const t = { id: 't' + Date.now().toString(36), dia: fd.get('dia'), funcs: para, antes: Math.max(0, Math.round(Number(fd.get('antes')) || 0)), depois: Math.max(0, Math.round(Number(fd.get('depois')) || 0)), motivo: String(fd.get('motivo') || '').trim() };
+    // guarda só as de hoje em diante (as antigas não servem mais)
+    S.cfg.tolEsp = [...(S.cfg.tolEsp || []).filter((x) => x.dia >= E.addDias(hojeISO(), -1)), t];
+    await salvarCfg(); toast(`Tolerância marcada para ${dataBR(t.dia)}`); rotear();
+  };
 }
 async function bancoHoras(f, mk) {
   const [y, m] = mk.split('-').map(Number), ult = new Date(y, m, 0).getDate(), M = await mes(mk);
@@ -1286,6 +1325,7 @@ async function telaPontoEquipe(mk) {
     </div>
     <p class="mini">Os botões só funcionam no local e dentro do horário de cada funcionário (cadastrado na ficha, em Equipe), com essas folgas.</p>
   </section>
+  ${blocoTolEsp(funcs, jan)}
   <section class="card"><h3>Acesso dos funcionários <small>cada um entra com usuário e senha</small></h3>
     ${funcs.map((f) => { const a = ac(f); return a
       ? `<div class="item-folha"><span>✅</span><span class="fixo-desc"><b>${esc(f.nome)}</b> · usuário <b>${esc(a.usuario)}</b></span><button class="btn link mini perigo" data-act="removerAcesso" data-uid="${a.id}">remover</button></div>`
@@ -1301,6 +1341,7 @@ async function telaPontoEquipe(mk) {
   </details></section>
   <p class="mini">Controle interno de jornada. Empresas com até 20 empregados não são obrigadas a ter ponto; para usar como registro oficial (REP-P), confirmem com o contador. Banco de horas precisa de acordo escrito com o funcionário (CCT, cl. 27ª: compensação em até 360 dias).</p>`;
   $app.innerHTML = moldura(corpo, 'Ponto da equipe');
+  ligarTolEsp();
   S.ctxPonto = mk;
   document.querySelectorAll('.fAcesso').forEach((fm) => fm.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -1353,7 +1394,8 @@ async function telaFuncionario(msg) {
   const pagamentos = ((portal && portal.pagamentos) || []).slice().sort((a, b) => (a.diaPg < b.diaPg ? 1 : -1));
   try { local = await localTrabalho(); } catch (e) { /* sem local */ }
   const d = P.porDia(marcas)[0] || { por: {} }, prox = P.proxima(d.por);
-  const h = portal && portal.horario, jan = P.janela(h, hoje, local), agora = Date.now();
+  const tolHoje = portal && portal.tolerancias && portal.tolerancias[hoje];
+  const h = portal && portal.horario, jan = P.janela(h, hoje, janelaComTol(local, tolHoje)), agora = Date.now();
   const dentro = jan && agora >= jan.de && agora <= jan.ate;
   const aviso = !P.temHorario(h) ? 'Seu horário ainda não foi cadastrado. Avise o Alexandre.'
     : !jan ? 'Hoje não há expediente no seu horário.'
@@ -1415,6 +1457,7 @@ async function telaFuncionario(msg) {
       ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}${msg ? `<p class="${msg.erro ? 'erro' : 'ok'}">${esc(msg.txt)}</p>` : ''}
       <div class="pbotoes">${P.TIPOS.map(botao).join('')}</div>
       ${aviso ? `<p class="mini">${esc(aviso)}</p>` : '<p class="mini">O ponto só é aceito no estacionamento.</p>'}
+      ${tolHoje && jan ? `<p class="mini tol-hoje">⏱ Hoje o ponto está liberado das ${P.horaDe(jan.de)} às ${P.horaDe(jan.ate)}${tolHoje.motivo ? ` (${esc(tolHoje.motivo)})` : ''}.</p>` : ''}
     </section>
     ${blocoComsNovos}
     ${(() => {
@@ -1444,7 +1487,7 @@ async function baterPonto(tipo, btn) {
   if (btn) { btn.disabled = true; btn.querySelector('b').textContent = '📍…'; }
   try {
     const [pos, local, portal] = await Promise.all([pegarPosicao(), localTrabalho(), S.store.get('portal', S.perfil.funcId).catch(() => null)]);
-    const jan = P.janela(portal && portal.horario, hojeISO(), local), agora = Date.now();
+    const jan = P.janela(portal && portal.horario, hojeISO(), janelaComTol(local, portal && portal.tolerancias && portal.tolerancias[hojeISO()])), agora = Date.now();
     if (!jan || agora < jan.de || agora > jan.ate) return telaFuncionario({ erro: true, txt: 'Fora do seu horário de trabalho.' });
     const ck = P.noLocal(pos, local);
     if (!ck.ok) return telaFuncionario({ erro: true, txt: ck.motivo || `Você está a ${ck.dist} m do estacionamento (precisão do GPS ${ck.acc} m). O ponto só pode ser registrado no local de trabalho.` });
@@ -3078,6 +3121,7 @@ $app.addEventListener('click', async (ev) => {
       if (act === 'cpProdAdd') { lista.push({ nome: '', un: '' }); S.cfg.produtos = lista; await telaComprasAdmin(); const d = document.querySelector('#cpProdutos'); d.closest('details').open = true; d.querySelector('.linha:last-child input').focus(); break; }
       S.cfg.produtos = lista.filter((x) => x.nome); await salvarCfg(); toast('Produtos salvos'); await telaComprasAdmin(); document.querySelector('#cpProdutos').closest('details').open = true; break;
     }
+    case 'tolDel': if (confirm('Remover esta tolerância especial?')) { S.cfg.tolEsp = (S.cfg.tolEsp || []).filter((t) => t.id !== el.dataset.id); await salvarCfg(); toast('Tolerância removida'); rotear(); } break;
     case 'nfIr': ev.preventDefault(); document.getElementById('notas').scrollIntoView({ behavior: 'smooth' }); break;
     case 'nfArq': await abrirArqNF(el.dataset.id, el.dataset.qual, el); break;
     case 'nfEnviar': await nfEnviarCliente(el.dataset.id); break;
