@@ -48,6 +48,7 @@ class LocalStore {
   async delPonto(fid, id) { localStorage.setItem(this._pk(fid), JSON.stringify(this._pl(fid).filter((m) => m.id !== id))); }
   async perfilSocio() { try { return JSON.parse(localStorage.getItem('anita.localSocio') || 'null'); } catch { return null; } }
   async perfil() { const f = localStorage.getItem('anita.localFunc'); return f ? { funcId: f, nome: localStorage.getItem('anita.localFuncNome') || '', nf: localStorage.getItem('anita.localFuncNF') === '1', compras: localStorage.getItem('anita.localFuncCP') === '1' } : null; }
+  async confirmarAdmin() { return true; }
   async criarAcesso(email) { return 'local-' + email.split('@')[0]; }
   async trocarSenha() {}
 }
@@ -77,7 +78,11 @@ class FirebaseStore {
   }
   async entrar(email, senha) { const c = await this.au.signInWithEmailAndPassword(this.auth, email, senha); this.user = c.user; }
   usuario() { return this.user; }
-  async sair() { await this.au.signOut(this.auth); this.user = null; }
+  // ao sair, apaga também os dados guardados no aparelho, para o próximo usuário não ver nada do anterior
+  async sair() {
+    await this.au.signOut(this.auth); this.user = null;
+    try { await this.fs.terminate(this.db); await this.fs.clearIndexedDbPersistence(this.db); } catch (e) { /* segue */ }
+  }
   async _(op, caminho, fn) {
     try { return await fn(); }
     catch (e) { e.caminho = caminho; e.op = op; throw e; }
@@ -103,7 +108,7 @@ class FirebaseStore {
     const fs = this.fs;
     return this._('ler', 'comunicados', async () => { const q = await fs.getDocs(fs.query(fs.collection(this.db, 'comunicados'), fs.where('publicado', '==', true))); return q.docs.map((d) => ({ id: d.id, ...d.data() })); });
   }
-  async perfilNF() { try { return this.user && this.user.email ? await this.get('perfisNF', this.user.email.toLowerCase()) : null; } catch (e) { return null; } }
+  async perfilNF() { return this.user && this.user.email ? this.lerPerfil('perfisNF', this.user.email.toLowerCase()) : null; }
   async marcarLido(com, fid) {
     const fs = this.fs;
     return this._('gravar', `comunicadosLidos/${com}_${fid}`, () => fs.setDoc(fs.doc(this.db, 'comunicadosLidos', `${com}_${fid}`), { com, fid, em: fs.serverTimestamp() }));
@@ -117,8 +122,24 @@ class FirebaseStore {
   }
   async updPonto(fid, id, data, ts) { const fs = this.fs; return this._('gravar', `ponto/${fid}`, () => fs.updateDoc(fs.doc(this.db, 'ponto', fid, 'marcas', id), { ...limpa(data), ...(ts ? { ts: fs.Timestamp.fromDate(new Date(+ts)) } : {}) })); }
   async delPonto(fid, id) { return this._('apagar', `ponto/${fid}`, () => this.fs.deleteDoc(this.fs.doc(this.db, 'ponto', fid, 'marcas', id))); }
-  async perfil() { try { return this.user ? await this.get('equipeAcesso', this.user.uid) : null; } catch (e) { return null; } }
-  async perfilSocio() { try { return this.user && this.user.email ? await this.get('socios', this.user.email.toLowerCase()) : null; } catch (e) { return null; } }
+  // documentos que definem quem a pessoa é: sempre do servidor (o cache do aparelho pode ser de outro usuário).
+  // Sem conexão, usa o cache; se não houver, lança erro 'sem-conexao' (nunca "adivinha" o perfil).
+  async lerPerfil(col, id) {
+    const ref = this.fs.doc(this.db, col, id);
+    try { const s = await this.fs.getDocFromServer(ref); return s.exists() ? s.data() : null; }
+    catch (e) {
+      if (/permission|insufficient/i.test(e.code || e.message || '')) return null;
+      try { const s = await this.fs.getDocFromCache(ref); return s.exists() ? s.data() : null; }
+      catch (e2) { const er = new Error('sem-conexao'); er.code = 'sem-conexao'; throw er; }
+    }
+  }
+  async perfil() { return this.user ? this.lerPerfil('equipeAcesso', this.user.uid) : null; }
+  async perfilSocio() { return this.user && this.user.email ? this.lerPerfil('socios', this.user.email.toLowerCase()) : null; }
+  // administrador = quem as regras do Firebase deixam ler a configuração. true / false / null (sem conexão para conferir)
+  async confirmarAdmin() {
+    try { await this.fs.getDocFromServer(this.fs.doc(this.db, 'config', 'app')); return true; }
+    catch (e) { return /permission|insufficient/i.test(e.code || e.message || '') ? false : null; }
+  }
   // cria a conta do funcionário num app secundário, para não derrubar o login de quem está usando
   async criarAcesso(email, senha) {
     const { initializeApp, deleteApp } = await import(FB + 'firebase-app.js');

@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.40.0';
+const VERSAO = '2.40.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -191,9 +191,9 @@ function atualizarBarraSalvar() {
 window.addEventListener('beforeunload', (ev) => { if (Object.values(S.pendente).some(Boolean)) { ev.preventDefault(); ev.returnValue = ''; } });
 // conta de funcionário (usuário@anitaparking.app) nunca abre o app de administração
 const ehContaFuncionario = () => S.store.modo === 'firebase' && /@anitaparking\.app$/i.test(((S.store.usuario() || {}).email) || '');
-function telaSemAcessoFunc() {
+function telaSemAcessoFunc(msg) {
   $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b></span></div></header>
-  <main><section class="card"><h3>Acesso não liberado</h3><p>Seu usuário existe, mas o acesso ao ponto ainda não foi liberado. Avise o Alexandre.</p><button class="btn" data-act="sairFunc">Sair</button></section></main>`;
+  <main><section class="card"><h3>Acesso não liberado</h3><p>${esc(msg || 'Seu usuário existe, mas o acesso ao ponto ainda não foi liberado. Avise o Alexandre.')}</p><p class="mini">Conectado como ${esc(((S.store.usuario() || {}).email || '').replace('@anitaparking.app', ''))}</p><button class="btn" data-act="sairFunc">Sair</button></section></main>`;
 }
 
 // ---------- sócio com acesso de visualização ----------
@@ -261,18 +261,38 @@ async function carregarBase() {
 }
 
 // ---------- inicialização ----------
+// decide quem entrou. Nunca cai no modo administrador "por padrão": o administrador é confirmado no servidor.
+// devolve 'admin' quando a tela de administração pode abrir; nos outros casos já abriu a tela certa
+async function decidirPerfil() {
+  const email = ((S.store.usuario() || {}).email || '').toLowerCase();
+  let perfil;
+  try { perfil = await S.store.perfil(); }
+  catch (e) { return telaSemConexao(); }
+  if (perfil && perfil.funcId) { iniciarFuncionario(perfil); return 'func'; }
+  if (ehContaFuncionario()) { telaSemAcessoFunc(); return 'nada'; }
+  let pnf = null; try { pnf = await S.store.perfilNF(); } catch (e) { return telaSemConexao(); }
+  if (pnf) { iniciarNF(pnf); return 'nf'; }
+  try { await verificarSocio(); } catch (e) { return telaSemConexao(); }
+  if (S.store.modo !== 'firebase') return 'admin';
+  const ok = await S.store.confirmarAdmin();
+  let conhecidos = []; try { conhecidos = JSON.parse(localStorage.getItem('anita.admins') || '[]'); } catch (e) { /* vazio */ }
+  if (ok === true) { if (!conhecidos.includes(email)) localStorage.setItem('anita.admins', JSON.stringify([...conhecidos, email])); return 'admin'; }
+  if (ok === null && conhecidos.includes(email)) return 'admin'; // sem internet, mas já confirmado neste aparelho
+  if (ok === null) { telaSemConexao(); return 'nada'; }
+  telaSemAcessoFunc('Este usuário não tem acesso ao app. Fale com o Alexandre.'); return 'nada';
+}
+function telaSemConexao() {
+  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b></span></div></header>
+  <main><section class="card"><h3>Sem conexão</h3><p>Não consegui confirmar o seu acesso agora. Confira a internet e tente de novo.</p><button class="btn" onclick="location.reload()">Tentar de novo</button> <button class="btn link" data-act="sairFunc">Sair</button></section></main>`;
+  return 'nada';
+}
 async function iniciar() {
   S.store = criarStore();
   $app.innerHTML = '<div class="carregando">Carregando…</div>';
   try {
     const logado = await S.store.init();
     if (S.store.modo === 'firebase' && !logado) return telaLogin(S.store.sessaoExpirou ? 'Sua sessão expirou (a senha pode ter sido trocada). Entre de novo.' : '');
-    const perfil = await S.store.perfil();
-    if (perfil && perfil.funcId) return iniciarFuncionario(perfil);
-    const pnf = await S.store.perfilNF();
-    if (pnf) return iniciarNF(pnf);
-    if (ehContaFuncionario()) return telaSemAcessoFunc();
-    await verificarSocio();
+    if ((await decidirPerfil()) !== 'admin') return;
   } catch (e) {
     $app.innerHTML = `<div class="card"><h2>Não consegui conectar ao Firebase</h2><p>${esc(e.message)}</p>
       <button class="btn" data-act="desconectar">Voltar ao modo local</button></div>`;
@@ -299,15 +319,12 @@ function telaLogin(erro) {
     const fd = new FormData(ev.target);
     try {
       await S.store.entrar(P.emailDeUsuario(fd.get('email')), fd.get('senha'));
-      const perfil = await S.store.perfil();
-      if (perfil && perfil.funcId) return iniciarFuncionario(perfil);
-      const pnf = await S.store.perfilNF();
-      if (pnf) return iniciarNF(pnf);
-      if (ehContaFuncionario()) return telaSemAcessoFunc();
-      await verificarSocio();
+    } catch (e) { return telaLogin('E-mail ou senha incorretos.'); }
+    try {
+      if ((await decidirPerfil()) !== 'admin') return;
       await carregarBase(); atualizarPortaisAoAbrir(); window.addEventListener('hashchange', rotear); rotear();
     }
-    catch (e) { telaLogin('E-mail ou senha incorretos.'); }
+    catch (e) { $app.innerHTML = moldura(`<div class="card erro">Erro ao carregar: ${esc(e.message)}</div>`); }
   };
 }
 
@@ -343,7 +360,7 @@ async function rotear() {
 function moldura(corpo, titulo) {
   const r = S.rota;
   const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás'], ['nfs', '📑', 'NF'], ['compras', '🛒', 'Compras']];
-  return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
+  return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}${S.store && S.store.modo === 'firebase' && S.store.usuario() ? `<small class="quem">👤 ${esc(S.store.usuario().email || '')}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
   <main>${corpo}</main>
   <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias' || r === 'comunicados') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 }
