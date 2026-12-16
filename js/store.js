@@ -49,6 +49,8 @@ class LocalStore {
   async perfilSocio() { try { return JSON.parse(localStorage.getItem('anita.localSocio') || 'null'); } catch { return null; } }
   async perfil() { const f = localStorage.getItem('anita.localFunc'); return f ? { funcId: f, nome: localStorage.getItem('anita.localFuncNome') || '', nf: localStorage.getItem('anita.localFuncNF') === '1', compras: localStorage.getItem('anita.localFuncCP') === '1' } : null; }
   async confirmarAdmin() { return true; }
+  async registrarAcesso() {}
+  async lerServidor(col, id) { return this.get(col, id); }
   async criarAcesso(email) { return 'local-' + email.split('@')[0]; }
   async trocarSenha() {}
 }
@@ -135,6 +137,13 @@ class FirebaseStore {
   }
   async perfil() { return this.user ? this.lerPerfil('equipeAcesso', this.user.uid) : null; }
   async perfilSocio() { return this.user && this.user.email ? this.lerPerfil('socios', this.user.email.toLowerCase()) : null; }
+  async lerServidor(col, id) { const s = await this.fs.getDocFromServer(this.fs.doc(this.db, col, id)); return s.exists() ? s.data() : null; }
+  // registro de cada entrada no app (quem, como o app o reconheceu, aparelho, hora do servidor)
+  async registrarAcesso(papel, extra = {}) {
+    if (!this.user) return;
+    const fs = this.fs, id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    try { await fs.setDoc(fs.doc(this.db, 'logAcessos', id), { email: (this.user.email || '').toLowerCase(), uid: this.user.uid, papel, aparelho: navigator.userAgent.slice(0, 160), ...extra, em: fs.serverTimestamp() }); } catch (e) { /* sem registro */ }
+  }
   // administrador = quem as regras do Firebase deixam ler a configuração. true / false / null (sem conexão para conferir)
   async confirmarAdmin() {
     try { await this.fs.getDocFromServer(this.fs.doc(this.db, 'config', 'app')); return true; }

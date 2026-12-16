@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.41.0';
+const VERSAO = '2.42.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -209,6 +209,31 @@ function ativarLeitura() {
   const bloqueia = () => Promise.reject(new Error('Seu acesso é só de visualização.'));
   for (const m of ['set', 'del', 'setHora', 'marcarLido', 'addPonto', 'updPonto', 'delPonto', 'criarAcesso', 'trocarSenha']) if (S.store[m]) S.store[m] = bloqueia;
 }
+async function montarSeguranca() {
+  const box = document.getElementById('cardSeguranca'); if (!box) return;
+  const eu = ((S.store.usuario() || {}).email || '').toLowerCase();
+  const admins = (S.cfg.admins || []).map((x) => String(x).toLowerCase());
+  const log = (await S.store.list('logAcessos').catch(() => [])).sort((a, b) => msDe(b.em) - msDe(a.em)).slice(0, 40);
+  const aparelho = (ua) => /iphone|ipad/i.test(ua) ? 'iPhone' : /android/i.test(ua) ? ((ua.match(/;\s*([^;)]+)\)\s*AppleWebKit/) || [])[1] || 'Android') : /windows/i.test(ua) ? 'Windows' : /mac os/i.test(ua) ? 'Mac' : 'outro';
+  const papelTxt = { admin: '🔑 administrador', socio: '👁 sócio', funcionario: '👷 funcionário', notafiscal: '🧾 notas fiscais', bloqueado: '⛔ bloqueado', 'pin-errado': '⚠️ PIN errado' };
+  box.innerHTML = `<h3>🔒 Segurança do acesso</h3>
+    ${S.alertaRegras ? `<p class="erro">⚠️ <b>As regras do Firebase não estão protegendo os dados.</b> Em ${horaBR(new Date(S.alertaRegras.em).getTime())} o acesso de ${esc(S.alertaRegras.quem)} conseguiu ler dados de administrador. Publique as regras (Equipe → Ponto e acesso → Copiar regras → Firebase → Firestore → Regras → Publicar) e depois toque em <button class="btn link mini" data-act="segLimparAlerta">já publiquei</button>.</p>` : ''}
+    <p><b>Administradores</b> <small>só estes e-mails abrem a área de administração, mesmo que algo falhe nas regras do Firebase</small></p>
+    ${admins.map((a) => `<div class="item-folha"><span class="fixo-desc">${esc(a)}${a === eu ? ' <small>(você)</small>' : ''}</span>${a === eu ? '' : `<button class="btn link mini perigo" data-act="segTirarAdmin" data-email="${esc(a)}">remover</button>`}</div>`).join('') || '<p class="mini">Nenhum ainda.</p>'}
+    <form id="fSegAdmin" class="linha livre"><input type="email" name="email" placeholder="e-mail de outro administrador" required><button class="btn link">Incluir</button></form>
+    <p style="margin-top:.8rem"><b>PIN de administrador</b> <small>${S.cfg.adminPin ? '✅ ativo: aparelho novo só entra como administrador com o PIN' : '⚠️ não definido'}</small></p>
+    <form id="fSegPin" class="linha livre"><input type="password" name="pin" inputmode="numeric" minlength="4" maxlength="8" placeholder="PIN de 4 a 8 números" required autocomplete="off"><button class="btn">${S.cfg.adminPin ? 'Trocar PIN' : 'Definir PIN'}</button>${S.cfg.adminPin ? '<button type="button" class="btn link mini perigo" data-act="segTirarPin">tirar PIN</button>' : ''}</form>
+    <p class="mini">Este aparelho fica liberado. Em qualquer outro celular, mesmo com o seu e-mail e senha, a área de administração só abre com o PIN. Assim, uma senha salva ou vista em outro aparelho não basta.</p>
+    <details style="margin-top:.6rem"><summary><b>Últimos acessos</b> <small>${log.length}</small></summary>
+      <div class="tab-rol"><table class="tab"><thead><tr><th>Quando</th><th>Usuário</th><th>Entrou como</th><th>Aparelho</th></tr></thead><tbody>
+      ${log.map((l) => `<tr class="${l.papel === 'bloqueado' || l.papel === 'pin-errado' ? 'neg' : ''}"><td>${horaBR(l.em)}</td><td>${esc((l.email || '').replace('@anitaparking.app', ''))}</td><td>${papelTxt[l.papel] || esc(l.papel)}${l.motivo ? `<small>${esc(l.motivo)}</small>` : ''}</td><td>${esc(aparelho(l.aparelho || ''))}</td></tr>`).join('') || '<tr><td colspan="4">Nenhum registro ainda.</td></tr>'}
+      </tbody></table></div>
+      <p class="mini">Se aparecer o seu e-mail entrando por um aparelho que não é o seu, troque a sua senha e defina o PIN.</p></details>`;
+  const fa = document.getElementById('fSegAdmin');
+  fa.onsubmit = async (ev) => { ev.preventDefault(); const e = String(new FormData(fa).get('email')).trim().toLowerCase(); if (/@anitaparking\.app$/.test(e)) return toast('Contas de funcionário não podem ser administradoras', true); S.cfg.admins = [...new Set([...admins, e])]; await salvarCfg(); toast('Administrador incluído'); montarSeguranca(); };
+  const fp = document.getElementById('fSegPin');
+  fp.onsubmit = async (ev) => { ev.preventDefault(); const pin = String(new FormData(fp).get('pin')).trim(); if (!/^[0-9]{4,8}$/.test(pin)) return toast('Use de 4 a 8 números', true); const sal = Math.random().toString(36).slice(2) + Date.now().toString(36); S.cfg.adminPin = { sal, hash: await hashTxt(sal + ':' + pin) }; await salvarCfg(); confiarAparelho(eu); toast('PIN definido. Este aparelho já está liberado.'); montarSeguranca(); };
+}
 async function montarSocios() {
   const box = document.getElementById('listaSocios'); if (!box) return;
   const lista = await S.store.list('socios').catch(() => []);
@@ -252,6 +277,7 @@ async function carregarBase() {
   if (!Array.isArray(S.cfg.categorias) || !S.cfg.categorias.length) S.cfg.categorias = CATEGORIAS_PADRAO();
   for (const c of CATS_FOLHA) if (!S.cfg.categorias.some((x) => x.id === c.id)) S.cfg.categorias.push(c);
   S.cfg.fornecedores = S.cfg.fornecedores || [];
+  try { S.alertaRegras = await S.store.get('alertas', 'regras'); } catch (e) { S.alertaRegras = null; }
   S.cfg.materiais = S.cfg.materiais || [];
   if (S.cfg.categorias.some((c) => c.id === 'prolabore')) for (const f of S.cfg.despesasFixas || []) if (!f.cat && /\balex\b/i.test(f.desc || '')) f.cat = 'prolabore';
   S.funcs = await S.store.list('funcionarios');
@@ -268,18 +294,62 @@ async function decidirPerfil() {
   let perfil;
   try { perfil = await S.store.perfil(); }
   catch (e) { return telaSemConexao(); }
-  if (perfil && perfil.funcId) { iniciarFuncionario(perfil); return 'func'; }
+  if (perfil && perfil.funcId) { S.store.registrarAcesso('funcionario', { funcId: perfil.funcId }); sondarRegras('funcionario ' + perfil.funcId); iniciarFuncionario(perfil); return 'func'; }
   if (ehContaFuncionario()) { telaSemAcessoFunc(); return 'nada'; }
   let pnf = null; try { pnf = await S.store.perfilNF(); } catch (e) { return telaSemConexao(); }
-  if (pnf) { iniciarNF(pnf); return 'nf'; }
+  if (pnf) { S.store.registrarAcesso('notafiscal'); sondarRegras('perfil nota fiscal'); iniciarNF(pnf); return 'nf'; }
   try { await verificarSocio(); } catch (e) { return telaSemConexao(); }
   if (S.store.modo !== 'firebase') return 'admin';
   const ok = await S.store.confirmarAdmin();
   let conhecidos = []; try { conhecidos = JSON.parse(localStorage.getItem('anita.admins') || '[]'); } catch (e) { /* vazio */ }
-  if (ok === true) { if (!conhecidos.includes(email)) localStorage.setItem('anita.admins', JSON.stringify([...conhecidos, email])); return 'admin'; }
-  if (ok === null && conhecidos.includes(email)) return 'admin'; // sem internet, mas já confirmado neste aparelho
-  if (ok === null) { telaSemConexao(); return 'nada'; }
-  telaSemAcessoFunc('Este usuário não tem acesso ao app. Fale com o Alexandre.'); return 'nada';
+  if (ok === null) {
+    if (conhecidos.includes(email) && aparelhoConfiavel(email)) return 'admin'; // sem internet, mas já confirmado neste aparelho
+    telaSemConexao(); return 'nada';
+  }
+  if (ok === false) { S.store.registrarAcesso('bloqueado'); telaSemAcessoFunc('Este usuário não tem acesso ao app. Fale com o Alexandre.'); return 'nada'; }
+  // 2ª barreira, que não depende das regras do Firebase: só entra quem está na lista de administradores do app (ou é sócio)
+  let cfg = null; try { cfg = await S.store.lerServidor('config', 'app'); } catch (e) { cfg = null; }
+  const admins = ((cfg && cfg.admins) || []).map((x) => String(x).toLowerCase());
+  if (!S.socio) {
+    if (!admins.length && !ehContaFuncionario()) { // primeira vez: quem está entrando agora passa a ser o administrador
+      try { await S.store.set('config', 'app', { ...(cfg || {}), admins: [email] }); admins.push(email); } catch (e) { /* segue */ }
+    }
+    if (!admins.includes(email)) { S.store.registrarAcesso('bloqueado', { motivo: 'fora da lista de administradores' }); telaSemAcessoFunc('Este usuário não tem acesso de administrador. Fale com o Alexandre.'); return 'nada'; }
+  }
+  // 3ª barreira: aparelho novo precisa do PIN de administrador (protege contra senha salva ou vista em outro celular)
+  if (cfg && cfg.adminPin && !aparelhoConfiavel(email)) { const certo = await pedirPinAdmin(cfg.adminPin, email); if (!certo) return 'nada'; }
+  if (!conhecidos.includes(email)) localStorage.setItem('anita.admins', JSON.stringify([...conhecidos, email]));
+  S.store.registrarAcesso(S.socio ? 'socio' : 'admin');
+  return 'admin';
+}
+// ---------- PIN de administrador por aparelho ----------
+async function hashTxt(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); }
+function aparelhoConfiavel(email) { try { return (JSON.parse(localStorage.getItem('anita.aparelhoAdmin') || '[]')).includes(email); } catch (e) { return false; } }
+function confiarAparelho(email) { try { const l = JSON.parse(localStorage.getItem('anita.aparelhoAdmin') || '[]'); if (!l.includes(email)) l.push(email); localStorage.setItem('anita.aparelhoAdmin', JSON.stringify(l)); } catch (e) { /* sem armazenamento */ } }
+function pedirPinAdmin(pin, email) {
+  return new Promise((ok) => {
+    let tentativas = 0;
+    $app.innerHTML = `<div class="login"><img class="logo-login" src="icons/logo.png" alt=""><h1>Aparelho novo</h1>
+      <form id="fPin" class="card"><p>Você entrou como <b>${esc(email)}</b>, que é administrador. Para usar este aparelho, digite o <b>PIN de administrador</b>.</p>
+      <label>PIN<input type="password" name="pin" inputmode="numeric" autocomplete="off" required></label><p class="erro" id="pinErro" hidden></p>
+      <button class="btn grande">Confirmar</button></form><button class="btn link" data-act="sairFunc">Não sou eu · sair</button></div>`;
+    const fm = document.getElementById('fPin');
+    fm.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const h = await hashTxt(pin.sal + ':' + String(new FormData(fm).get('pin')).trim());
+      if (h === pin.hash) { confiarAparelho(email); ok(true); return; }
+      tentativas++; S.store.registrarAcesso('pin-errado');
+      if (tentativas >= 3) { await S.store.sair(); location.reload(); ok(false); return; }
+      const e = document.getElementById('pinErro'); e.hidden = false; e.textContent = `PIN incorreto (${3 - tentativas} tentativa${3 - tentativas === 1 ? '' : 's'}).`;
+    };
+  });
+}
+// sonda: se um funcionário consegue ler a configuração do administrador, as regras do Firebase não estão publicadas.
+// Nesse caso deixa um alerta para o administrador ver (só é possível gravar justamente porque as regras estão abertas).
+async function sondarRegras(quem) {
+  if (S.store.modo !== 'firebase') return;
+  try { await S.store.lerServidor('config', 'app'); } catch (e) { return; } // bloqueado = regras ok
+  try { await S.store.set('alertas', 'regras', { quem, em: new Date().toISOString() }); } catch (e) { /* sem alerta */ }
 }
 function telaSemConexao() {
   $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b></span></div></header>
@@ -361,7 +431,7 @@ function moldura(corpo, titulo) {
   const r = S.rota;
   const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás'], ['nfs', '📑', 'NF'], ['compras', '🛒', 'Compras']];
   return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}${S.store && S.store.modo === 'firebase' && S.store.usuario() ? `<small class="quem">👤 ${esc(S.store.usuario().email || '')}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
-  <main>${corpo}</main>
+  <main>${S.alertaRegras && !S.socio ? '<a class="alerta-regras" href="#/ajustes">⚠️ As regras de segurança do Firebase não estão publicadas: funcionários conseguem ver dados de administrador. Toque para ver como resolver.</a>' : ''}${corpo}</main>
   <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias' || r === 'comunicados') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 }
 
@@ -1076,6 +1146,12 @@ service cloud.firestore {
         && request.resource.data.solicitante == acesso().funcId
         && request.resource.data.status == 'pedido'
         && request.resource.data.criado == request.time;
+    }
+    // registro de acessos: cada usuário grava só o próprio, com a hora do servidor (ler: só administrador)
+    match /logAcessos/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.em == request.time;
     }
     match /ponto/{fid}/marcas/{m} {
       allow read: if funcionario(fid);
@@ -2834,6 +2910,7 @@ async function telaAjustes() {
          <button class="btn" data-act="conectar">Conectar</button></details>`}
   </section>
 
+  ${S.socio || S.store.modo !== 'firebase' ? '' : '<section class="card" id="cardSeguranca"><h3>🔒 Segurança do acesso</h3><div class="mini">Carregando…</div></section>'}
   ${S.socio ? `<section class="card"><h3>Seu acesso</h3><p>${S.leitura ? '👁 Você pode <b>ver</b> tudo no app, mas não alterar. Para editar, peça ao Alexandre.' : '✏️ Você pode ver e editar.'}</p><p class="mini">O PDF de pagamento do dia 1º fica em Equipe → quadro "Pagamento" → "📄 PDF para o financeiro".</p></section>` : `<section class="card" id="cardSocios"><h3>Sócios <small>acesso para ver o app; editar só se você liberar</small></h3><div id="listaSocios" class="mini">Carregando…</div>
     <form id="fSocio" class="linha"><input name="nome" placeholder="nome" required><input name="email" type="email" placeholder="e-mail" required><input name="senha" placeholder="senha (6+)" minlength="6" required><button class="btn">Cadastrar sócio</button></form>
     <p class="mini">O sócio entra no mesmo endereço do app com o e-mail e a senha. Depois de cadastrar o primeiro sócio, publique de novo as regras do Firebase (Equipe → Ponto e acesso da equipe → Regras).</p></section>`}
@@ -2921,7 +2998,7 @@ async function telaAjustes() {
     try { await S.store.au.updatePassword(S.store.user, a); toast('Senha trocada. Use a nova senha no próximo login.'); fms.reset(); }
     catch (e) { toast(/recent-login/.test(e.code || '') ? 'Por segurança, saia, entre de novo e troque a senha logo em seguida.' : 'Não consegui trocar: ' + e.message, true); }
   };
-  if (!S.socio) montarSocios();
+  if (!S.socio) { montarSocios(); montarSeguranca(); }
 
   document.getElementById('fRegras').onsubmit = async (ev) => {
     ev.preventDefault(); const fd = new FormData(ev.target);
@@ -3143,6 +3220,9 @@ $app.addEventListener('click', async (ev) => {
     case 'comTodos': el.closest('fieldset').querySelectorAll('[name=para]').forEach((x) => { x.disabled = el.checked; if (el.checked) x.checked = false; }); break;
     case 'comExcluir': { const c = await S.store.get('comunicados', el.dataset.id); if (!c || !confirm(`Excluir o comunicado "${c.titulo}"?`)) break; for (let i = 0; i < (c.partes || 0); i++) await S.store.del('comunicadosArq', `${el.dataset.id}_${i}`); await S.store.del('comunicados', el.dataset.id); agendarPortal(); toast('Comunicado excluído'); telaComunicados(); break; }
     case 'portalMes': S.mkPortal = el.dataset.mk; telaFuncionario(); break;
+    case 'segTirarAdmin': if (confirm(`Tirar ${el.dataset.email} dos administradores?`)) { S.cfg.admins = (S.cfg.admins || []).filter((x) => x.toLowerCase() !== el.dataset.email); await salvarCfg(); toast('Administrador removido'); montarSeguranca(); } break;
+    case 'segTirarPin': if (confirm('Tirar o PIN? Qualquer aparelho com o seu e-mail e senha voltará a entrar direto.')) { delete S.cfg.adminPin; await salvarCfg(); toast('PIN removido'); montarSeguranca(); } break;
+    case 'segLimparAlerta': await S.store.del('alertas', 'regras'); S.alertaRegras = null; toast('Alerta apagado. Se as regras ainda estiverem abertas, ele volta no próximo acesso de um funcionário.'); montarSeguranca(); break;
     case 'sairFunc': await S.store.sair(); location.reload(); break;
     case 'publicarPortal': S.acessos = null; await publicarPortais().catch((e) => toast('Não consegui atualizar: ' + e.message, true)); break;
     case 'copiarRegras': { const ta = document.getElementById('regrasFs'); ta.select(); try { await navigator.clipboard.writeText(ta.value); } catch (e) { document.execCommand('copy'); } toast('Regras copiadas'); break; }
