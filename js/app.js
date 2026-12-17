@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.42.0';
+const VERSAO = '2.43.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -197,7 +197,7 @@ function telaSemAcessoFunc(msg) {
 }
 
 // ---------- sócio com acesso de visualização ----------
-const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos', 'nfArq', 'nfFiltro', 'nfPermitir', 'nfIr']);
+const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos', 'nfArq', 'nfFiltro', 'nfPermitir', 'nfIr', 'cxTipo']);
 async function verificarSocio() {
   const so = await S.store.perfilSocio();
   S.socio = so || null;
@@ -413,6 +413,7 @@ async function rotear() {
     else if (rota === 'comunicados') await telaComunicados();
     else if (rota === 'nfs') await telaNFAdmin(a);
     else if (rota === 'compras') await telaComprasAdmin();
+    else if (rota === 'caixa') await telaCaixaAdmin(a);
     else if (rota === 'ponto') await telaPontoEquipe(a || mkDe(hojeISO()));
     else if (rota === 'escala') await telaEscala(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'sulgas') { if (a) await telaSulgas(a); else await telaSulgasAberto(); }
@@ -990,6 +991,7 @@ async function telaEquipe(mk) {
   <a class="btn link" href="#/ferias">🏖️ Férias</a>
   <a class="btn link" href="#/comunicados">📢 Comunicados para a equipe</a>
   <a class="btn link" href="#/compras">🛒 Lista de compras</a>
+  <a class="btn link" href="#/caixa">📒 Livro do caixa</a>
   <a class="btn link" href="#/ponto">🕒 Ponto e acesso da equipe</a>
   <a class="btn link" href="#/cct">⚖️ Comparativo hoje × regra nova (CCT)</a>
   <div class="navdata"><a class="btn ic" href="#/equipe/${somaMes(mk, -1)}">‹</a><b class="titmes">${nomeMes(mk)}</b><a class="btn ic" href="#/equipe/${somaMes(mk, 1)}">›</a></div>
@@ -1152,6 +1154,18 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.em == request.time;
+    }
+    // livro do caixa: atendentes liberados leem e escrevem (não alteram nem apagam)
+    function podeCaixa() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
+        && acesso().caixa == true;
+    }
+    match /caixaNotas/{id} {
+      allow read: if podeCaixa();
+      allow create: if podeCaixa()
+        && request.resource.data.autor == acesso().funcId
+        && request.resource.data.criado == request.time;
     }
     match /ponto/{fid}/marcas/{m} {
       allow read: if funcionario(fid);
@@ -1463,6 +1477,8 @@ async function telaFuncionario(msg) {
   let nfs = [];
   if (pf.nf) { try { nfs = await S.store.list('nfs'); } catch (e) { /* acesso às notas ainda não liberado */ } }
   S.nfCache = nfs;
+  let cxNotas = [];
+  if (pf.caixa) { try { cxNotas = await S.store.list('caixaNotas'); } catch (e) { /* acesso ao livro ainda não liberado */ } }
   let compras = [];
   if (pf.compras) { try { compras = await S.store.list('compras'); } catch (e) { /* acesso à lista ainda não liberado */ } }
   const nfProntas = nfs.filter((n) => n.status === 'emitida').length;
@@ -1540,6 +1556,7 @@ async function telaFuncionario(msg) {
       const pg = pagamentos.find((x) => x.diaPg === hoje);
       return pg ? `<section class="card pagto-func"><h3>💵 Seu pagamento de hoje, ${dataBR(pg.diaPg)}</h3><p class="total-func">${brl(pg.total)}</p>${tabPagto(pg)}</section>` : '';
     })()}
+    ${pf.caixa ? blocoCaixaFunc(cxNotas) : ''}
     ${pf.nf ? blocoNFFunc(nfs, portal) : ''}
     ${pf.compras ? blocoComprasFunc(compras, portal) : ''}
     <section class="card">${comissao}</section>
@@ -1552,6 +1569,7 @@ async function telaFuncionario(msg) {
   </main>`;
   if (pf.nf) ligarNFFunc(nfs, portal);
   if (pf.compras) ligarComprasFunc();
+  if (pf.caixa) ligarCaixaFunc();
   const fs = document.getElementById('fSenha');
   if (fs) fs.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -2254,6 +2272,99 @@ async function telaComprasAdmin() {
       } catch (e) { toast('Não consegui salvar: ' + e.message, true); }
     };
   });
+}
+
+// ---------- LIVRO DO CAIXA (passagem de turno entre os atendentes) ----------
+// caixaNotas/{id}: { tipo, valor?, quem?, texto, dia, autor (fid | 'adm'), autorNome, criado (hora do servidor) }
+// funcionário liberado só cria (não edita nem apaga): fica um registro confiável de quem disse o quê e quando
+const CX_TIPOS = {
+  fechei: { ic: '🔒', nome: 'Fechei o caixa', valor: 'Dinheiro que ficou no caixa', cor: 'azul' },
+  abri: { ic: '🔓', nome: 'Abri o caixa', valor: 'Dinheiro que encontrei', cor: 'azul' },
+  faltou: { ic: '🔻', nome: 'Faltou dinheiro', valor: 'Quanto faltou', cor: 'verm' },
+  sobrou: { ic: '🔺', nome: 'Sobrou dinheiro', valor: 'Quanto sobrou', cor: 'verde' },
+  vale: { ic: '💵', nome: 'Vale / retirada', valor: 'Valor', quem: true, cor: 'amar' },
+  recado: { ic: '💬', nome: 'Recado', cor: 'cinza' },
+};
+const cxMs = (n) => msDe(n.criado);
+function cxLinha(n, vistoAte) {
+  const t = CX_TIPOS[n.tipo] || CX_TIPOS.recado;
+  const novo = vistoAte != null && cxMs(n) > vistoAte;
+  return `<div class="cx-nota cx-${t.cor} ${novo ? 'novo' : ''} ${n.autor === 'adm' ? 'adm' : ''}">
+    <div class="cx-cab"><b>${t.ic} ${t.nome}${n.valor ? ` · ${brl(n.valor)}` : ''}${n.quem ? ` · ${esc(n.quem)}` : ''}</b>${novo ? '<em>novo</em>' : ''}</div>
+    ${n.texto ? `<p>${esc(n.texto)}</p>` : ''}
+    <small>${esc(n.autorNome || '?')} · ${horaBR(n.criado)}</small></div>`;
+}
+function cxForm() {
+  const tipo = S.cxTipo || '';
+  const t = CX_TIPOS[tipo];
+  return `<div class="cx-botoes">${Object.entries(CX_TIPOS).map(([k, v]) => `<button type="button" class="cx-bt ${k === tipo ? 'ativo' : ''}" data-act="cxTipo" data-t="${k}">${v.ic}<span>${v.nome}</span></button>`).join('')}</div>
+    ${t ? `<form id="fCaixa" class="nf-form">
+      ${t.valor ? `<label>${t.valor} (R$)<input name="valor" inputmode="decimal" placeholder="0,00" ${tipo === 'recado' ? '' : 'required'}></label>` : ''}
+      ${t.quem ? '<label>Quem pegou<input name="quem" required placeholder="nome"></label>' : ''}
+      <label>${tipo === 'recado' ? 'Recado' : 'Explique (opcional)'}<textarea name="texto" rows="2" ${tipo === 'recado' ? 'required' : ''} placeholder="${tipo === 'faltou' || tipo === 'sobrou' ? 'o que pode ter acontecido' : tipo === 'vale' ? 'motivo, se vai descontar…' : 'escreva aqui'}"></textarea></label>
+      <button class="btn grande">Registrar</button>
+    </form>` : '<p class="mini">Toque no que aconteceu para registrar.</p>'}`;
+}
+function ligarCaixa(quem, depois) {
+  const fm = document.getElementById('fCaixa'); if (!fm) return;
+  fm.onsubmit = async (ev) => {
+    ev.preventDefault(); if (S.leitura) return toast('Seu acesso é só de visualização', true);
+    const fd = new FormData(fm), valor = numBR(fd.get('valor')) || 0;
+    if (CX_TIPOS[S.cxTipo].valor && S.cxTipo !== 'recado' && !(valor >= 0 && String(fd.get('valor') || '').trim())) return toast('Coloque o valor', true);
+    const btn = fm.querySelector('button.grande'); btn.disabled = true;
+    try {
+      await S.store.setHora('caixaNotas', 'cx' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), {
+        tipo: S.cxTipo, ...(valor ? { valor: C.r2(valor) } : {}), ...(fd.get('quem') ? { quem: String(fd.get('quem')).trim() } : {}),
+        texto: String(fd.get('texto') || '').trim(), dia: hojeISO(), autor: quem.fid, autorNome: quem.nome,
+      }, ['criado']);
+      toast('Registrado no livro do caixa'); S.cxTipo = ''; depois();
+    } catch (e) { btn.disabled = false; toast(ehPermissao(e) ? 'Seu acesso ao livro do caixa ainda não foi liberado. Avise o Alexandre.' : 'Não consegui registrar: ' + e.message, true); }
+  };
+}
+// --- no app do ponto ---
+function blocoCaixaFunc(notas) {
+  let visto = 0; try { visto = Number(localStorage.getItem('anita.cxVisto') || 0); } catch (e) { /* sem armazenamento */ }
+  const rec = notas.slice().sort((a, b) => cxMs(b) - cxMs(a));
+  const ult = rec.filter((n) => cxMs(n) >= Date.now() - 4 * 864e5).slice(0, 15);
+  const novos = rec.filter((n) => cxMs(n) > visto && n.autor !== S.perfil.funcId).length;
+  return `<section class="card cx-func" id="caixa">
+    <h3>📒 Livro do caixa${novos ? ` <em class="cx-badge">${novos} novo${novos === 1 ? '' : 's'}</em>` : ''}</h3>
+    <p class="mini">Para quem fecha e quem abre o caixa se falarem: registre aqui o que aconteceu.</p>
+    <div class="cx-area">${cxForm()}</div>
+    <h4>Últimos registros</h4>
+    ${ult.length ? ult.map((n) => cxLinha(n, n.autor === S.perfil.funcId ? null : visto)).join('') : '<p class="mini">Nada registrado nos últimos dias.</p>'}
+  </section>`;
+}
+function ligarCaixaFunc() {
+  ligarCaixa(quemNF(), () => telaFuncionario().then(() => { const a = document.getElementById('caixa'); if (a) a.scrollIntoView({ behavior: 'smooth' }); }));
+  // depois de mostrar, os registros contam como vistos neste aparelho
+  setTimeout(() => { try { localStorage.setItem('anita.cxVisto', String(Date.now())); } catch (e) { /* sem armazenamento */ } }, 4000);
+}
+// --- painel do administrador (#/caixa) ---
+async function telaCaixaAdmin(mkSel) {
+  const mk = mkSel || mkDe(hojeISO());
+  const todas = await S.store.list('caixaNotas').catch(() => []);
+  if (!S.acessos) S.acessos = await S.store.list('equipeAcesso').catch(() => []);
+  const doMes = todas.filter((n) => (n.dia || '').slice(0, 7) === mk).sort((a, b) => cxMs(b) - cxMs(a));
+  const soma = (t) => doMes.filter((n) => n.tipo === t).reduce((a, n) => a + (Number(n.valor) || 0), 0);
+  const vales = {}; for (const n of doMes.filter((x) => x.tipo === 'vale')) vales[n.quem || '?'] = (vales[n.quem || '?'] || 0) + (Number(n.valor) || 0);
+  const porDia = {}; for (const n of doMes) (porDia[n.dia] = porDia[n.dia] || []).push(n);
+  const funcsAc = S.acessos.map((a) => ({ a, f: S.funcs.find((x) => x.id === a.funcId) })).filter((x) => x.f);
+  const corpo = `<a class="btn link" href="#/equipe">‹ Equipe</a>
+  <div class="nf-resumo">
+    <div class="${soma('faltou') ? 'alerta' : ''}"><b>${brl(soma('faltou'))}</b><span>faltou no caixa em ${nomeMes(mk).split(' ')[0]}</span></div>
+    <div><b>${brl(soma('sobrou'))}</b><span>sobrou no caixa</span></div>
+    <div><b>${brl(soma('vale'))}</b><span>em vales${Object.keys(vales).length ? ': ' + Object.entries(vales).map(([q, v]) => `${esc(q)} ${brl(v)}`).join(', ') : ''}</span></div>
+  </div>
+  <div class="navdata"><a class="btn ic" href="#/caixa/${somaMes(mk, -1)}">‹</a><b>${nomeMes(mk)}</b><a class="btn ic" href="#/caixa/${somaMes(mk, 1)}">›</a></div>
+  ${S.leitura ? '' : `<section class="card cx-func"><h3>Escrever no livro</h3><div class="cx-area">${cxForm()}</div></section>`}
+  ${Object.keys(porDia).length ? Object.entries(porDia).sort((a, b) => b[0].localeCompare(a[0])).map(([dia, ns]) => `<section class="card"><h4>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(dia + 'T12:00').getDay()]} ${dataBR(dia)}</h4>${ns.map((n) => cxLinha(n, null)).join('')}</section>`).join('') : '<section class="card"><p class="mini">Nada registrado neste mês.</p></section>'}
+  <section class="card"><h3>Quem usa o livro do caixa</h3>
+    ${funcsAc.length ? funcsAc.map(({ a, f }) => `<label class="chk"><input type="checkbox" data-act="cxPode" data-uid="${a.id}" ${a.caixa ? 'checked' : ''}> ${esc(f.nome)}</label>`).join('<br>') : '<p class="mini">Crie primeiro o acesso dos funcionários ao app (Equipe → Ponto e acesso).</p>'}
+    <p class="mini">Quem está marcado vê o "Livro do caixa" no app do ponto, lê tudo e escreve (não apaga nem altera). Os sócios veem esta tela.</p>
+  </section>`;
+  $app.innerHTML = moldura(corpo, 'Livro do caixa');
+  ligarCaixa(quemNF(), () => telaCaixaAdmin(mk));
 }
 
 // ---------- TELA: comunicados (#/comunicados) ----------
@@ -3188,6 +3299,8 @@ $app.addEventListener('click', async (ev) => {
       } catch (e) { el.disabled = false; toast('Não consegui salvar: ' + e.message, true); }
       break;
     }
+    case 'cxTipo': { S.cxTipo = S.cxTipo === el.dataset.t ? '' : el.dataset.t; const box = el.closest('.cx-area'); box.innerHTML = cxForm(); ligarCaixa(quemNF(), S.modoFunc ? () => telaFuncionario().then(() => { const x = document.getElementById('caixa'); if (x) x.scrollIntoView({ behavior: 'smooth' }); }) : () => rotear()); const f = document.getElementById('fCaixa'); if (f) { const i = f.querySelector('input,textarea'); if (i) i.focus(); } break; }
+    case 'cxPode': { const a = S.acessos.find((x) => x.id === el.dataset.uid); if (!a) break; const { id, ...resto } = a; try { await S.store.set('equipeAcesso', id, { ...resto, caixa: el.checked }); a.caixa = el.checked; toast(el.checked ? 'Liberado o livro do caixa (vale no próximo acesso ao app)' : 'Livro do caixa bloqueado para este funcionário'); } catch (e) { el.checked = !el.checked; toast('Não consegui salvar: ' + e.message, true); } break; }
     case 'cpTirar': if (confirm('Tirar este produto da lista?')) { try { await S.store.del('compras', el.dataset.id); telaFuncionario(); } catch (e) { toast('Não consegui tirar: ' + e.message, true); } } break;
     case 'cpCancelar': { const c = S.cpCache.find((x) => x.id === el.dataset.id); if (c && confirm(`Tirar ${c.item} da lista?`)) { const { id, ...r } = c; await S.store.set('compras', id, { ...r, status: 'cancelado' }); toast('Tirado da lista'); guardarTelaCompras(); telaComprasAdmin(); } break; }
     case 'cpExcluir': if (confirm('Excluir este registro de entrega?')) { await S.store.del('compras', el.dataset.id); toast('Registro excluído'); telaComprasAdmin(); } break;

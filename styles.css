@@ -486,3 +486,16 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .tol-hoje { color: #1d5fa8 !important; font-weight: 600; }
 .alerta-regras { display: block; background: #b42318; color: #fff; padding: .7rem .9rem; border-radius: 10px; margin: .6rem 0; font-weight: 700; text-decoration: none; }
 #cardSeguranca tr.neg td { color: #b42318; }
+/* livro do caixa */
+.cx-botoes { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; margin: .5rem 0; }
+.cx-bt { display: flex; flex-direction: column; align-items: center; gap: .15rem; padding: .55rem .3rem; border: 1px solid #dde3ea; border-radius: 10px; background: #fff; font: inherit; font-size: 1.3rem; cursor: pointer; color: inherit; }
+.cx-bt span { font-size: .72rem; font-weight: 600; text-align: center; line-height: 1.15; }
+.cx-bt.ativo { border: 2px solid #1d5fa8; background: #eef4fc; }
+.cx-nota { border-left: 4px solid #ccd3db; background: #fff; border-radius: 8px; padding: .45rem .65rem; margin: .4rem 0; box-shadow: 0 0 0 1px #eef1f4 inset; }
+.cx-nota p { margin: .2rem 0; } .cx-nota small { color: #666; font-size: .75rem; }
+.cx-cab { display: flex; justify-content: space-between; gap: .4rem; }
+.cx-cab em, .cx-badge { font-style: normal; background: #d33; color: #fff; border-radius: 99px; padding: 0 .45rem; font-size: .7rem; font-weight: 700; }
+.cx-nota.novo { background: #fffbea; }
+.cx-azul { border-left-color: #1d5fa8; } .cx-verm { border-left-color: #d33; } .cx-verde { border-left-color: #1d7a3e; } .cx-amar { border-left-color: #f0a91b; } .cx-cinza { border-left-color: #8a929c; }
+.cx-nota.adm { background: #f2f6fb; }
+.cx-func textarea { width: 100%; font: inherit; padding: .45rem; border: 1px solid #ccd3db; border-radius: 8px; }

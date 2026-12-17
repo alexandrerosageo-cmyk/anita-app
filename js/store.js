@@ -47,7 +47,7 @@ class LocalStore {
   async updPonto(fid, id, data, ts) { localStorage.setItem(this._pk(fid), JSON.stringify(this._pl(fid).map((m) => (m.id === id ? { ...m, ...limpa(data), ts: ts ? +ts : m.ts } : m)))); }
   async delPonto(fid, id) { localStorage.setItem(this._pk(fid), JSON.stringify(this._pl(fid).filter((m) => m.id !== id))); }
   async perfilSocio() { try { return JSON.parse(localStorage.getItem('anita.localSocio') || 'null'); } catch { return null; } }
-  async perfil() { const f = localStorage.getItem('anita.localFunc'); return f ? { funcId: f, nome: localStorage.getItem('anita.localFuncNome') || '', nf: localStorage.getItem('anita.localFuncNF') === '1', compras: localStorage.getItem('anita.localFuncCP') === '1' } : null; }
+  async perfil() { const f = localStorage.getItem('anita.localFunc'); return f ? { funcId: f, nome: localStorage.getItem('anita.localFuncNome') || '', nf: localStorage.getItem('anita.localFuncNF') === '1', compras: localStorage.getItem('anita.localFuncCP') === '1', caixa: localStorage.getItem('anita.localFuncCX') === '1' } : null; }
   async confirmarAdmin() { return true; }
   async registrarAcesso() {}
   async lerServidor(col, id) { return this.get(col, id); }
