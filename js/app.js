@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.43.0';
+const VERSAO = '2.43.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -2068,6 +2068,12 @@ async function telaNFAdmin(mkSel) {
 // compras/{id}: pedido do funcionário (status 'pedido') → administrador compra e registra a entrega ('entregue')
 // entregas sem pedido também viram documentos 'entregue' (solicitante 'adm'); assim o consumo fica todo num lugar
 const PRODUTOS_PADRAO = [['Metacil', 'L'], ['Xampu automotivo', 'L'], ['Limpa-vidros', 'L'], ['Pretinho (pneu)', 'L'], ['Cera', 'L'], ['Silicone', 'L'], ['Desengraxante', 'L'], ['Flanela', 'un'], ['Pano de microfibra', 'un'], ['Esponja', 'un'], ['Aromatizante', 'un'], ['Saco de lixo', 'pct'], ['Papel toalha', 'pct']].map(([nome, un]) => ({ nome, un }));
+async function guardarProdutoNovo(nome) {
+  const lista = produtosCfg();
+  if (lista.some((p) => normTxt(p.nome) === normTxt(nome))) return;
+  S.cfg.produtos = [...lista, { nome, un: '' }];
+  try { await salvarCfg(); } catch (e) { /* segue sem cadastrar */ }
+}
 const ordemAlfa = (l) => l.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }));
 const produtosCfg = () => (S.cfg && S.cfg.produtos && S.cfg.produtos.length ? S.cfg.produtos : PRODUTOS_PADRAO);
 const qtdBR = (q) => String(Math.round((Number(q) || 0) * 100) / 100).replace('.', ',');
@@ -2209,12 +2215,12 @@ async function telaComprasAdmin() {
       <label class="cp-falta"><input type="checkbox" class="cp-segue" ${ro}> ainda falta</label>
       ${S.leitura ? '<span></span>' : `<button class="btn link mini perigo cp-x" data-act="cpCancelar" data-id="${c.id}" title="tirar da lista">×</button>`}
     </div>`).join('')}</div>
-    ${S.leitura ? '' : `<div class="cp-add"><select class="cp-novo"><option value="">incluir produto na lista…</option>${ordemAlfa(produtos).map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}</option>`).join('')}</select><button class="btn" data-act="cpAdmIncluir">Incluir</button></div>
+    ${S.leitura ? '' : `<div class="cp-add"><input class="cp-novo-txt" placeholder="escreva outro produto" style="flex:1;min-width:8rem"><select class="cp-novo"><option value="">ou escolha da lista…</option>${ordemAlfa(produtos).map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}</option>`).join('')}</select><button class="btn" data-act="cpAdmIncluir">Incluir</button></div>
     <div class="linha livre cp-fim"><label>Entregue em <input type="date" class="cp-data" value="${hojeISO()}"></label><button class="btn grande" data-act="cpEntregar">Registrar entrega dos marcados</button></div>
     <p class="mini">Pode entregar em etapas: marque só o que está levando agora, com a quantidade. O que não for marcado continua na lista. Levou só uma parte de um produto? Marque "ainda falta" e ele continua na lista.</p>`}
   </section>`;
   const formEntrega = (c) => `<form class="fEntrega linha livre" data-id="${c ? c.id : ''}">
-      ${c ? '' : `<select name="item" required><option value="">produto…</option>${ordemAlfa(produtos).map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}</option>`).join('')}</select>`}
+      ${c ? '' : `<input name="itemOutro" placeholder="escreva o produto" style="min-width:9rem"><select name="item"><option value="">ou escolha…</option>${ordemAlfa(produtos).map((p) => `<option value="${esc(p.nome)}" data-un="${esc(p.un || '')}">${esc(p.nome)}</option>`).join('')}</select>`}
       <input name="qtd" inputmode="decimal" required placeholder="qtd${c && c.un ? ' (' + esc(c.un) + ')' : ''}" style="max-width:5.5rem">
       <input name="un" placeholder="un." value="${c ? esc(c.un || '') : ''}" style="max-width:4rem">
       <input type="date" name="em" value="${hojeISO()}" required style="max-width:9.5rem">
@@ -2265,8 +2271,10 @@ async function telaComprasAdmin() {
           const c = S.cpCache.find((x) => x.id === fm.dataset.id), { id, ...r } = c;
           await S.store.set('compras', id, { ...r, un: String(fd.get('un') || r.un || '').trim(), status: 'entregue', entregue });
         } else {
-          if (!fm.item.value) return toast('Escolha o produto', true);
-          await S.store.setHora('compras', 'cp' + Date.now().toString(36), { item: fm.item.value, qtd, un: String(fd.get('un') || ''), solicitante: 'adm', solicitanteNome: 'Administração', status: 'entregue', entregue }, ['criado']);
+          const livre = String(fd.get('itemOutro') || '').trim(), nomeItem = livre || fm.item.value;
+          if (!nomeItem) return toast('Escreva ou escolha o produto', true);
+          if (livre) await guardarProdutoNovo(livre);
+          await S.store.setHora('compras', 'cp' + Date.now().toString(36), { item: nomeItem, qtd, un: String(fd.get('un') || ''), solicitante: 'adm', solicitanteNome: 'Administração', status: 'entregue', entregue }, ['criado']);
         }
         toast('Entrega registrada'); telaComprasAdmin();
       } catch (e) { toast('Não consegui salvar: ' + e.message, true); }
@@ -3275,10 +3283,12 @@ $app.addEventListener('click', async (ev) => {
     case 'cpRascTirar': S.cpRascunho.splice(Number(el.dataset.i), 1); guardarRascunho(); redesenharFormCompra(); break;
     case 'cpAdmIncluir': {
       const box = el.closest('.cp-lista'), sel = box.querySelector('.cp-novo'), o = sel.selectedOptions[0];
-      if (!sel.value) { toast('Escolha o produto', true); break; }
+      const livre = box.querySelector('.cp-novo-txt').value.trim(), nomeItem = livre || sel.value;
+      if (!nomeItem) { toast('Escreva ou escolha o produto', true); break; }
+      if (livre) await guardarProdutoNovo(livre);
       const ref = S.cpCache.find((x) => (x.lote || x.id) === box.dataset.lote) || {};
-      await S.store.setHora('compras', 'cp' + Date.now().toString(36), { item: sel.value, un: (o && o.dataset.un) || '', lote: box.dataset.lote, obs: ref.obs || '', solicitante: ref.solicitante || 'adm', solicitanteNome: ref.solicitanteNome || 'Administração', status: 'pedido', incluidoPor: 'adm' }, ['criado']);
-      toast(`${sel.value} incluído na lista`); guardarTelaCompras(); telaComprasAdmin(); break;
+      await S.store.setHora('compras', 'cp' + Date.now().toString(36), { item: nomeItem, un: livre ? '' : ((o && o.dataset.un) || ''), lote: box.dataset.lote, obs: ref.obs || '', solicitante: ref.solicitante || 'adm', solicitanteNome: ref.solicitanteNome || 'Administração', status: 'pedido', incluidoPor: 'adm' }, ['criado']);
+      toast(`${nomeItem} incluído na lista`); guardarTelaCompras(); telaComprasAdmin(); break;
     }
     case 'cpEntregar': {
       const box = el.closest('.cp-lista'), em = box.querySelector('.cp-data').value || hojeISO();
