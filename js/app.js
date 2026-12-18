@@ -8,7 +8,7 @@ import * as E from './escala.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.43.1';
+const VERSAO = '2.44.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1890,6 +1890,12 @@ function ligarFormNF(quem, nfWhats) {
       };
       if (anexo) d.anexo = anexo;
       await S.store.setHora('nfs', id, d, ['criado']);
+      if (S.nfPrefill && S.nfPrefill.fechId && !S.modoFunc) {
+        const fechs = await fechamentosSulgas(), f = fechs.find((x) => x.id === S.nfPrefill.fechId);
+        if (f) { f.nfId = id; await salvarFechamentosSulgas(); }
+        S.cfg.nfSulgas = { cliente: d.cliente, endereco: d.endereco, doc: d.doc }; salvarCfg().catch(() => {});
+        S.nfPrefill = null;
+      }
       const txt = `Olá! Nova solicitação de nota fiscal no app do Anita: ${d.cliente} · ${d.placa} · ${d.servico} · ${brl(d.valor)}.`;
       S.nfFormAberto = false;
       S.nfAviso = `<div class="nf-ok"><b>✅ Pedido enviado.</b> A responsável pelas notas recebe o aviso no app dela.${nfWhats ? ` <a class="btn link mini" href="${waLink(nfWhats, txt)}" target="_blank" rel="noopener">Avisar também pelo WhatsApp</a>` : ''}</div>`;
@@ -2051,6 +2057,15 @@ async function telaNFAdmin(mkSel) {
   ligarEmitir(() => telaNFAdmin(mk), 'adm');
   if (!S.leitura) ligarFormNF(quemNF(), nfWhats);
   prepararProntas(prontas);
+  const pre = S.nfPrefill, fm = document.getElementById('fNF');
+  if (pre && fm) {
+    const det = fm.closest('details'); if (det) det.open = true;
+    fm.insertAdjacentHTML('afterbegin', `<p class="nf-ok">🧾 Nota do fechamento nº ${pre.numero} da Sulgás: confira os dados e toque em <b>Enviar pedido</b>.</p>`);
+    fm.cliente.value = pre.cliente; fm.endereco.value = pre.endereco; fm.doc.value = pre.doc;
+    fm.servico.value = '__outro'; fm.servico.dispatchEvent(new Event('change'));
+    fm.servicoOutro.value = pre.servico; fm.valor.value = Number(pre.valor).toFixed(2).replace('.', ',');
+    fm.scrollIntoView({ behavior: 'smooth' });
+  }
   const fp = document.getElementById('fPerfilNF');
   fp.onsubmit = async (ev) => {
     ev.preventDefault(); if (S.leitura) return toast('Seu acesso é só de visualização', true);
@@ -2967,8 +2982,15 @@ function ligarFormFrota(depois) {
 }
 
 async function telaSulgasAberto() {
+  S.nfPrefill = null;
   const { ini, fim, itens } = await sulgasEmAberto();
   const fechs = await fechamentosSulgas();
+  const nfsSul = {}; for (const n of await S.store.list('nfs').catch(() => [])) nfsSul[n.id] = n;
+  const botaoNF = (f) => {
+    const n = f.nfId && nfsSul[f.nfId];
+    if (n && n.status !== 'cancelada') return n.status === 'pendente' ? '<button class="btn mini" disabled>⏳ NF solicitada</button>' : `<button class="btn mini" disabled>✅ NF emitida</button>${n.nf ? ` <a class="tag" href="#/nfs" title="ver no painel de notas">ver</a>` : ''}`;
+    return S.leitura ? '' : `<button class="btn mini" data-act="sulNF" data-id="${f.id}">🧾 Solicitar NF</button>`;
+  };
   const total = C.r2(itens.reduce((a, b) => a + (Number(b.valor) || 0), 0));
   const corpo = `
   <div class="kpis"><div class="kpi"><small>Em aberto desde ${dataBR(ini).slice(0, 5)}</small><b>${itens.length} lavagens</b></div><div class="kpi"><small>Valor a faturar</small><b>${brl(total)}</b></div></div>
@@ -2981,7 +3003,7 @@ async function telaSulgasAberto() {
   </section>
   <section class="card"><h3>Fechamentos anteriores</h3>
     ${fechs.length ? `<table class="tab"><thead><tr><th>Nº</th><th>Período</th><th>Lavagens</th><th>Total</th><th></th></tr></thead><tbody>
-    ${[...fechs].reverse().map((f, i) => `<tr><td>${f.numero}</td><td>${dataBR(f.ini).slice(0, 5)} a ${dataBR(f.fim).slice(0, 5)}<small>${f.fim.slice(0, 4)}</small></td><td>${f.itens.length}</td><td>${brl(f.total)}</td><td><a class="tag" href="#/sulgaspdf/${f.id}">PDF</a>${i === 0 ? ` <button class="btn link mini perigo" data-act="desfazerSulgas" data-id="${f.id}">desfazer</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="mini">Nenhum fechamento ainda. O primeiro vai de 19/11/2026 (depois do último período da planilha) até a data em que você imprimir.</p>'}
+    ${[...fechs].reverse().map((f, i) => `<tr><td>${f.numero}</td><td>${dataBR(f.ini).slice(0, 5)} a ${dataBR(f.fim).slice(0, 5)}<small>${f.fim.slice(0, 4)}</small></td><td>${f.itens.length}</td><td>${brl(f.total)}</td><td><a class="tag" href="#/sulgaspdf/${f.id}">PDF</a> ${botaoNF(f)}${i === 0 && !f.nfId ? ` <button class="btn link mini perigo" data-act="desfazerSulgas" data-id="${f.id}">desfazer</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="mini">Nenhum fechamento ainda. O primeiro vai de 19/11/2026 (depois do último período da planilha) até a data em que você imprimir.</p>'}
     <a class="btn link" href="#/sulgas/2026-11-18">Consultar períodos antigos da planilha (19 a 18)</a>
   </section>
   ${blocoFrota()}`;
@@ -3536,7 +3558,16 @@ $app.addEventListener('click', async (ev) => {
         for (const mk of mks) await gravarMes(mk);
         fechs.push(f); await salvarFechamentosSulgas();
       } catch (e) { toast('Não consegui fechar: ' + e.message, true); break; }
+      if (confirm(`Período fechado (nº ${f.numero}).\n\nQuer já solicitar a nota fiscal destas ${f.itens.length} lavagens (${brl(total)})?`)) { el.dataset.id = f.id; const cli = S.cfg.nfSulgas || {}; S.nfPrefill = { fechId: f.id, numero: f.numero, cliente: cli.cliente || 'Sulgás', endereco: cli.endereco || '', doc: cli.doc || '', valor: total, servico: `Referente a lavagem completa de ${f.itens.length} carro${f.itens.length === 1 ? '' : 's'} entre ${dataBR(ini)} e ${dataBR(fim)}` }; S.nfFiltro = 'abertas'; location.hash = '#/nfs'; break; }
       location.hash = '#/sulgaspdf/' + f.id; break;
+    }
+    case 'sulNF': {
+      const f = (await fechamentosSulgas()).find((x) => x.id === el.dataset.id); if (!f) break;
+      const cli = S.cfg.nfSulgas || {};
+      const qtd = f.itens.length;
+      S.nfPrefill = { fechId: f.id, numero: f.numero, cliente: cli.cliente || 'Sulgás', endereco: cli.endereco || '', doc: cli.doc || '', valor: f.total,
+        servico: `Referente a lavagem completa de ${qtd} carro${qtd === 1 ? '' : 's'} entre ${dataBR(f.ini)} e ${dataBR(f.fim)}` };
+      S.nfFiltro = 'abertas'; location.hash = '#/nfs'; break;
     }
     case 'desfazerSulgas': {
       const fechs = await fechamentosSulgas(); const f = fechs[fechs.length - 1];
