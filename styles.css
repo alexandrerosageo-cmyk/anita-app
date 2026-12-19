@@ -259,7 +259,8 @@ body:has(.salvarbar) .toast { bottom: calc(135px + env(safe-area-inset-bottom));
 
 /* ---------- PDF do convênio ---------- */
 .pdfbtn { background: var(--azul); color: #fff !important; border-color: var(--azul); }
-.pdf-barra { position: sticky; top: 0; z-index: 5; display: flex; gap: .6rem; justify-content: space-between; padding: .7rem; background: var(--azul-esc); }
+.pdf-barra { position: sticky; top: 0; z-index: 5; display: flex; gap: .6rem; justify-content: space-between; align-items: center; padding: calc(.7rem + env(safe-area-inset-top)) .7rem .7rem; background: var(--azul-esc); }
+.pdf-barra .grande-inline { flex: 1; }
 .pdf-barra .grande-inline { background: #f2b632; border-color: #f2b632; color: var(--azul-esc); }
 .pdf { max-width: 800px; margin: 0 auto; padding: .6rem; }
 .pdf-pag { background: #fff; color: #111; padding: 1.4rem 1.5rem; margin-bottom: 1rem; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.12); font-size: 13px; }

@@ -5,10 +5,11 @@ import * as V from './convenio.js';
 import * as K from './cct.js';
 import * as P from './ponto.js';
 import * as E from './escala.js';
+import { PdfMini, jpegDe, compartilharArquivo } from './pdfmini.js';
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.44.0';
+const VERSAO = '2.45.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -197,7 +198,7 @@ function telaSemAcessoFunc(msg) {
 }
 
 // ---------- sócio com acesso de visualização ----------
-const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos', 'nfArq', 'nfFiltro', 'nfPermitir', 'nfIr', 'cxTipo']);
+const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos', 'nfArq', 'nfFiltro', 'nfPermitir', 'nfIr', 'cxTipo', 'enviarPdf']);
 async function verificarSocio() {
   const so = await S.store.perfilSocio();
   S.socio = so || null;
@@ -2941,8 +2942,8 @@ async function telaSulgasPdf(ref) {
   const porValor = {}; for (const s of itens) { const k = C.r2(s.valor).toFixed(2); porValor[k] = (porValor[k] || 0) + 1; }
   const porPlaca = {}; for (const s of itens) { const k = s.placa || '—'; porPlaca[k] = porPlaca[k] || { n: 0, mot: mot(s) }; porPlaca[k].n++; }
   const voltar = fech || ref === 'aberto' ? '#/sulgas' : `#/sulgas/${per.ini}`;
-  $app.innerHTML = `<div class="pdf-barra naoimprime"><a class="btn" href="${voltar}">‹ Voltar</a><button class="btn grande-inline" data-act="imprimir">🖨️ Imprimir / salvar PDF</button></div>
-    <p class="mini centro naoimprime">No celular: toque em "Imprimir / salvar PDF" e escolha <b>Salvar como PDF</b>.</p>
+  $app.innerHTML = `<div class="pdf-barra naoimprime"><a class="btn" href="${voltar}">‹ Voltar</a><button class="btn grande-inline" data-act="enviarPdf" disabled>📲 Enviar PDF</button><button class="btn" data-act="imprimir">🖨️</button></div>
+    <p class="mini centro naoimprime">"Enviar PDF" abre o WhatsApp (ou outro app) com o arquivo já anexado. 🖨️ imprime.</p>
     <div class="pdf"><section class="pdf-pag">
       <header class="pdf-cab"><div class="pdf-marca"><img src="icons/logo.png" alt=""><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div></div><div class="pdf-tit">Lavagens Sulgás<small>Período de ${dataBR(per.ini)} a ${dataBR(per.fim)}</small>${fech ? `<small>Fechamento nº ${fech.numero}</small>` : ''}${titulo ? `<small class="previa">${titulo}</small>` : ''}</div></header>
       <div class="pdf-resumo tres">
@@ -2963,6 +2964,65 @@ async function telaSulgasPdf(ref) {
     </section></div>`;
   document.title = `Lavagens Sulgás ${dataBR(per.ini).replace(/\//g, '-')} a ${dataBR(per.fim).replace(/\//g, '-')}`;
   window.scrollTo(0, 0);
+  // gera já o arquivo PDF (o compartilhamento precisa acontecer logo depois do toque)
+  S.pdfPronto = null;
+  const nomeArq = `Lavagens Sulgas ${dataBR(per.ini).replace(/\//g, '-')} a ${dataBR(per.fim).replace(/\//g, '-')}.pdf`;
+  S.pdfTexto = `Olá! Segue a relação das lavagens Sulgás de ${dataBR(per.ini)} a ${dataBR(per.fim)}: ${itens.length} lavagens, total ${brl(total)}. Anita Parking Estacionamento.`;
+  pdfSulgas({ per, itens, fech, titulo, total, porValor, porPlaca, mot }).then((bytes) => {
+    S.pdfPronto = new File([bytes], nomeArq, { type: 'application/pdf' });
+    const b = document.querySelector('[data-act=enviarPdf]'); if (b) b.disabled = false;
+  }).catch((e) => { const b = document.querySelector('[data-act=enviarPdf]'); if (b) b.textContent = 'PDF indisponível'; console.error(e); });
+}
+// PDF de verdade das lavagens Sulgás, montado no aparelho
+async function pdfSulgas({ per, itens, fech, titulo, total, porValor, porPlaca, mot }) {
+  const d = new PdfMini(), M = 36, L = d.W - 2 * M, AZ = '#0a2540', CINZA = '#666666';
+  let logo = null, ass = null;
+  try { logo = await jpegDe('icons/logo.png', 240); } catch (e) { /* sem logo */ }
+  try { if (S.cfg.assinatura) ass = await jpegDe(S.cfg.assinatura, 500); } catch (e) { /* sem assinatura */ }
+  // cabeçalho
+  if (logo) d.imagem(logo, M, 30, 50, 50);
+  d.texto(M + 60, 50, 'ANITA PARKING ESTACIONAMENTO LTDA.', { tam: 11, negrito: true, cor: AZ });
+  d.texto(M + 60, 64, 'CNPJ 29.215.496/0001-00 · Porto Alegre/RS', { tam: 8.5, cor: CINZA });
+  d.texto(M + L, 46, 'Lavagens Sulgás', { tam: 16, negrito: true, cor: AZ, alinha: 'dir' });
+  d.texto(M + L, 60, `Período de ${dataBR(per.ini)} a ${dataBR(per.fim)}`, { tam: 9, alinha: 'dir' });
+  if (fech) d.texto(M + L, 72, `Fechamento nº ${fech.numero}`, { tam: 9, alinha: 'dir' });
+  if (titulo) d.texto(M + L, 84, titulo, { tam: 8.5, negrito: true, cor: '#b42318', alinha: 'dir' });
+  d.linha(M, 92, M + L, 92, { cor: '#f2b632', espessura: 2 });
+  // resumo
+  const caixas = [[String(itens.length), 'lavagens no período'], [String(Object.keys(porPlaca).length), 'veículos atendidos'], [brl(total), 'valor a faturar']];
+  const cw = (L - 16) / 3;
+  caixas.forEach(([v, r], i) => { const x = M + i * (cw + 8); d.retangulo(x, 102, cw, 42, { preenche: i === 2 ? '#0a2540' : '#f2f5f9' }); d.texto(x + cw / 2, 122, v, { tam: 15, negrito: true, cor: i === 2 ? '#ffffff' : AZ, alinha: 'centro' }); d.texto(x + cw / 2, 136, r, { tam: 8, cor: i === 2 ? '#dddddd' : CINZA, alinha: 'centro' }); });
+  // tabela genérica com quebra de página
+  let y = 160;
+  const tabela = (cols, linhas, rodape) => {
+    const cab = () => { d.retangulo(M, y, L, 17, { preenche: AZ }); let x = M; for (const c of cols) { d.texto(c.dir ? x + c.w - 4 : x + 4, y + 12, c.t, { tam: 8.5, negrito: true, cor: '#ffffff', alinha: c.dir ? 'dir' : 'esq' }); x += c.w; } y += 17; };
+    cab();
+    linhas.forEach((ln, i) => {
+      if (y > d.H - 60) { d.novaPagina(); y = 40; cab(); }
+      if (i % 2) d.retangulo(M, y, L, 15, { preenche: '#f4f6f9' });
+      let x = M; ln.forEach((v, j) => { const c = cols[j]; d.texto(c.dir ? x + c.w - 4 : x + 4, y + 11, d.caber(v, c.w - 8, 8.5, c.neg), { tam: 8.5, negrito: c.neg, alinha: c.dir ? 'dir' : 'esq' }); x += c.w; });
+      y += 15;
+    });
+    if (rodape) { if (y > d.H - 60) { d.novaPagina(); y = 40; } d.linha(M, y, M + L, y, { cor: AZ, espessura: 1 }); d.texto(M + 4, y + 13, d.caber(rodape[0], L - 90, 8.5, true), { tam: 8.5, negrito: true }); d.texto(M + L - 4, y + 13, rodape[1], { tam: 9.5, negrito: true, alinha: 'dir' }); y += 20; }
+  };
+  const resto = L - 22 - 62 - 66 - 66 - 72;
+  tabela([{ t: '#', w: 22 }, { t: 'Data', w: 62 }, { t: 'Ticket', w: 66 }, { t: 'Placa', w: 66, neg: true }, { t: 'Motorista / usuário', w: resto }, { t: 'Valor', w: 72, dir: true }],
+    itens.map((s2, i) => [String(i + 1), dataBR(s2.data), s2.ticket || '—', s2.placa || '', mot(s2), brl(s2.valor)]),
+    ['Total: ' + Object.entries(porValor).map(([v, n]) => `${n} × ${brl(Number(v))}`).join(' + '), brl(total)]);
+  // resumo por veículo
+  y += 8; if (y > d.H - 100) { d.novaPagina(); y = 40; }
+  d.texto(M, y + 10, 'Resumo por veículo', { tam: 10.5, negrito: true, cor: AZ }); y += 18;
+  tabela([{ t: 'Placa', w: 90, neg: true }, { t: 'Motorista / usuário', w: L - 90 - 80 }, { t: 'Lavagens', w: 80, dir: true }],
+    Object.entries(porPlaca).sort((a, b) => b[1].n - a[1].n || a[0].localeCompare(b[0])).map(([pl, x]) => [pl, x.mot || '', String(x.n)]));
+  // assinatura
+  if (y > d.H - 120) { d.novaPagina(); y = 40; }
+  y += 24;
+  if (ass) { const h = 42, w = Math.min(180, (ass.w / ass.h) * h); d.imagem(ass, M + L - 200 + (200 - w) / 2, y, w, h); }
+  y += 46; d.linha(M + L - 200, y, M + L, y, { cor: '#333333', espessura: 0.8 });
+  d.texto(M + L - 100, y + 12, S.cfg.assinaturaNome || 'Alexandre Rosa', { tam: 9, negrito: true, alinha: 'centro' });
+  d.texto(M + L - 100, y + 24, 'Responsável · Anita Parking Estacionamento', { tam: 8, cor: CINZA, alinha: 'centro' });
+  d.texto(M, d.H - 28, `${fech ? `Fechamento emitido em ${dataBR(fech.gerado.slice(0, 10))}.` : `Gerado em ${dataBR(hojeISO())}.`} Período: da impressão anterior até esta impressão.`, { tam: 7.5, cor: CINZA });
+  return d.gerar();
 }
 
 function blocoFrota() {
@@ -3488,6 +3548,7 @@ $app.addEventListener('click', async (ev) => {
     case 'excluirFunc': { const f = S.funcs.find((x) => x.id === el.dataset.id); if (!confirm(`Excluir ${f.nome} do cadastro? O histórico de folhas e presenças continua guardado.`)) break; await S.store.del('funcionarios', f.id); S.funcs = S.funcs.filter((x) => x !== f); telaEquipe(S.ctxEquipe); break; }
     case 'delFolha': { const M = S.meses[S.ctxEquipe]; M.folha[el.dataset.id][el.dataset.k].splice(+el.dataset.i, 1); salvarMes(S.ctxEquipe); telaEquipe(S.ctxEquipe); break; }
     case 'imprimir': window.print(); break;
+    case 'enviarPdf': if (!S.pdfPronto) { toast('O PDF ainda está sendo preparado…', true); break; } await compartilharArquivo(S.pdfPronto, S.pdfTexto || ''); break;
     case 'assinRemover': if (confirm('Remover a assinatura dos relatórios?')) { delete S.cfg.assinatura; await salvarCfg(); telaAjustes(); } break;
     case 'salvarDia': {
       const mk = ctx.mk, b = el; b.disabled = true; b.textContent = 'Salvando…';
