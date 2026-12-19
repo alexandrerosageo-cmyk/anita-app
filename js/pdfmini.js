@@ -31,7 +31,7 @@ const cor = (c) => { const h = (c || '#000000').replace('#', ''); return [0, 2, 
 const num = (n) => (Math.round(n * 100) / 100).toString();
 
 export class PdfMini {
-  constructor() { this.W = 595; this.H = 842; this.paginas = []; this.imagens = []; this.novaPagina(); }
+  constructor(o = {}) { this.W = o.paisagem ? 842 : 595; this.H = o.paisagem ? 595 : 842; this.paginas = []; this.imagens = []; this.novaPagina(); }
   novaPagina() { this.cmd = []; this.paginas.push(this.cmd); }
   // texto: { tam, negrito, cor, alinha: 'esq'|'dir'|'centro' }
   texto(x, y, t, o = {}) {

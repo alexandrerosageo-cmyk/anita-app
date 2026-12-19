@@ -5,11 +5,11 @@ import * as V from './convenio.js';
 import * as K from './cct.js';
 import * as P from './ponto.js';
 import * as E from './escala.js';
-import { PdfMini, jpegDe, compartilharArquivo } from './pdfmini.js';
+const PDFM = () => import('./pdfmini.js');
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.45.0';
+const VERSAO = '2.45.2';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -358,6 +358,7 @@ function telaSemConexao() {
   return 'nada';
 }
 async function iniciar() {
+  window.__anitaOk = true;
   S.store = criarStore();
   $app.innerHTML = '<div class="carregando">Carregando…</div>';
   try {
@@ -876,7 +877,8 @@ async function telaPagtoPdf(mk) {
     M.pagamentoPdf = { gerado: new Date().toISOString(), diaPg, mkVt: mkProx, linhas: Object.fromEntries(linhas.map((l) => [l.f.id, { premio: l.r.premio, diario: l.diario, bonus: l.bonus, extras: l.extras, descontos: l.descontos, vt: l.vt.vt, vtDias: l.vt.vtDias, vtDia: l.vt.vtDia, total: l.total }])) };
     salvarMes(mk); gravarMes(mk).then(() => agendarPortal()).catch(() => {});
   }
-  $app.innerHTML = `<div class="pdf-barra naoimprime"><a class="btn" href="#/equipe/${mk}">‹ Voltar</a><button class="btn grande-inline" data-act="imprimir">🖨️ Imprimir / salvar PDF</button></div>
+  $app.innerHTML = `<div class="pdf-barra naoimprime"><a class="btn" href="#/equipe/${mk}">‹ Voltar</a><button class="btn grande-inline" data-act="enviarPdf" disabled>📲 Enviar PDF</button><button class="btn" data-act="imprimir">🖨️</button></div>
+    <p class="mini centro naoimprime">"Enviar PDF" abre o WhatsApp (ou outro app) com o arquivo já anexado. 🖨️ imprime.</p>
     <div class="pdf"><section class="pdf-pag">
       <header class="pdf-cab"><div class="pdf-marca"><img src="icons/logo.png" alt=""><div><b>ANITA PARKING ESTACIONAMENTO LTDA.</b><small>CNPJ 29.215.496/0001-00 · Porto Alegre/RS</small></div></div><div class="pdf-tit">Pagamentos de ${dataBR(diaPg)}<small>Prêmios, extras e descontos de ${nomeMes(mk)} + VT de ${nomeMes(mkProx)}</small></div></header>
       <table class="pdf-tab"><thead><tr><th>Funcionário</th><th>Valor total</th><th>Chave PIX</th><th>Prêmio</th><th>Extras</th><th>Desc.</th><th>VT ${nomeMes(mkProx).slice(0, 3)}</th></tr></thead><tbody>
@@ -886,6 +888,64 @@ async function telaPagtoPdf(mk) {
       <p class="pdf-nota">Pagar até ${dataBR(diaPg)} por PIX, na chave indicada de cada funcionário. Salários não incluídos (pagos à parte). Gerado em ${dataBR(hojeISO())}.</p>
       <div class="pdf-assinatura">${S.cfg.assinatura ? `<img src="${S.cfg.assinatura}" alt="">` : '<div class="espaco"></div>'}<span><b>${esc(S.cfg.assinaturaNome || 'Alexandre Rosa')}</b><br>Responsável · Anita Parking Estacionamento</span></div>
     </section></div>`;
+  window.scrollTo(0, 0);
+  S.pdfPronto = null;
+  S.pdfTexto = `Pagamentos de ${dataBR(diaPg)} (prêmios de ${nomeMes(mk)} + VT de ${nomeMes(mkProx)}): total ${brl(soma((l) => l.total))}. Valores e chaves PIX no PDF.`;
+  pdfPagamento({ linhas, soma, mk, mkProx, diaPg }).then((bytes) => {
+    S.pdfPronto = new File([bytes], `Pagamentos ${dataBR(diaPg).replace(/\//g, '-')}.pdf`, { type: 'application/pdf' });
+    const b = document.querySelector('[data-act=enviarPdf]'); if (b) b.disabled = false;
+  }).catch((e) => { const b = document.querySelector('[data-act=enviarPdf]'); if (b) b.textContent = 'PDF indisponível'; console.error(e); });
+}
+// PDF do pagamento do dia 1º (paisagem), montado no aparelho
+async function pdfPagamento({ linhas, soma, mk, mkProx, diaPg }) {
+  const { PdfMini, jpegDe } = await PDFM();
+  const d = new PdfMini({ paisagem: true }), M = 32, L = d.W - 2 * M, AZ = '#0a2540', CINZA = '#666666';
+  let logo = null, ass = null;
+  try { logo = await jpegDe('icons/logo.png', 240); } catch (e) { /* sem logo */ }
+  try { if (S.cfg.assinatura) ass = await jpegDe(S.cfg.assinatura, 500); } catch (e) { /* sem assinatura */ }
+  if (logo) d.imagem(logo, M, 26, 46, 46);
+  d.texto(M + 56, 44, 'ANITA PARKING ESTACIONAMENTO LTDA.', { tam: 11, negrito: true, cor: AZ });
+  d.texto(M + 56, 58, 'CNPJ 29.215.496/0001-00 · Porto Alegre/RS', { tam: 8.5, cor: CINZA });
+  d.texto(M + L, 42, `Pagamentos de ${dataBR(diaPg)}`, { tam: 16, negrito: true, cor: AZ, alinha: 'dir' });
+  d.texto(M + L, 57, `Prêmios, extras e descontos de ${nomeMes(mk)} + VT de ${nomeMes(mkProx)}`, { tam: 9, alinha: 'dir' });
+  d.linha(M, 80, M + L, 80, { cor: '#f2b632', espessura: 2 });
+  const cols = [{ t: 'Funcionário', w: 190 }, { t: 'Valor total', w: 82, dir: true }, { t: 'Chave PIX', w: 150 }, { t: 'Prêmio', w: 110, dir: true }, { t: 'Extras', w: 70, dir: true }, { t: 'Desc.', w: 70, dir: true }];
+  cols.push({ t: `VT ${nomeMes(mkProx).slice(0, 3)}`, w: L - cols.reduce((a, c) => a + c.w, 0), dir: true });
+  let y = 92;
+  const cab = () => { d.retangulo(M, y, L, 18, { preenche: AZ }); let x = M; for (const c of cols) { d.texto(c.dir ? x + c.w - 5 : x + 5, y + 12.5, c.t, { tam: 8.5, negrito: true, cor: '#ffffff', alinha: c.dir ? 'dir' : 'esq' }); x += c.w; } y += 18; };
+  const cel = (i, x, v, o = {}) => { const c = cols[i]; d.texto(c.dir ? x + c.w - 5 : x + 5, o.y, d.caber(v, c.w - 10, o.tam || 9, o.neg), { tam: o.tam || 9, negrito: o.neg, cor: o.cor, alinha: c.dir ? 'dir' : 'esq' }); };
+  cab();
+  linhas.forEach((l, i) => {
+    if (y > d.H - 110) { d.novaPagina(); y = 36; cab(); }
+    const h = 30; if (i % 2) d.retangulo(M, y, L, h, { preenche: '#f4f6f9' });
+    let x = M; const y1 = y + 12, y2 = y + 24;
+    const vals = [
+      [l.f.nome, { neg: true }, l.det.join(' · ')],
+      [brl(l.total), { neg: true, tam: 10.5 }, ''],
+      [l.f.pix || 'sem PIX no cadastro', { cor: l.f.pix ? '#000000' : '#b42318' }, ''],
+      [brl(l.r.premio), {}, l.bonus ? `diário ${brl(l.diario)} + bônus ${brl(l.bonus)}` : ''],
+      [l.r.extras ? brl(l.r.extras) : '—', {}, ''],
+      [l.r.descontos ? '−' + brl(l.r.descontos) : '—', {}, ''],
+      [brl(l.vt.vt), {}, `${l.vt.vtDias} × ${brl(l.vt.vtDia)}`],
+    ];
+    vals.forEach(([v, o, sub], j) => { cel(j, x, v, { ...o, y: y1 }); if (sub) cel(j, x, sub, { y: y2, tam: 7.5, cor: CINZA }); x += cols[j].w; });
+    y += h;
+  });
+  // total
+  d.linha(M, y, M + L, y, { cor: AZ, espessura: 1 });
+  let x = M; const yt = y + 14;
+  [['Total', true], [brl(soma((l) => l.total)), true], ['', false], [brl(soma((l) => l.r.premio)), true], [brl(soma((l) => l.r.extras)), true], [soma((l) => l.r.descontos) ? '−' + brl(soma((l) => l.r.descontos)) : '—', true], [brl(soma((l) => l.vt.vt)), true]]
+    .forEach(([v, neg], j) => { cel(j, x, v, { y: yt, neg, tam: 9.5 }); x += cols[j].w; });
+  y += 30;
+  d.texto(M, y, `Pagar até ${dataBR(diaPg)} por PIX, na chave indicada de cada funcionário. Salários não incluídos (pagos à parte). Gerado em ${dataBR(hojeISO())}.`, { tam: 8.5, cor: CINZA });
+  // assinatura
+  if (y > d.H - 90) { d.novaPagina(); y = 36; }
+  y += 10;
+  if (ass) { const hh = 40, w = Math.min(170, (ass.w / ass.h) * hh); d.imagem(ass, M + L - 190 + (190 - w) / 2, y, w, hh); }
+  y += 44; d.linha(M + L - 190, y, M + L, y, { cor: '#333333', espessura: 0.8 });
+  d.texto(M + L - 95, y + 12, S.cfg.assinaturaNome || 'Alexandre Rosa', { tam: 9, negrito: true, alinha: 'centro' });
+  d.texto(M + L - 95, y + 23, 'Responsável · Anita Parking Estacionamento', { tam: 8, cor: CINZA, alinha: 'centro' });
+  return d.gerar();
 }
 
 // ---------- TELA: equipe / folha ----------
@@ -2975,6 +3035,7 @@ async function telaSulgasPdf(ref) {
 }
 // PDF de verdade das lavagens Sulgás, montado no aparelho
 async function pdfSulgas({ per, itens, fech, titulo, total, porValor, porPlaca, mot }) {
+  const { PdfMini, jpegDe } = await PDFM();
   const d = new PdfMini(), M = 36, L = d.W - 2 * M, AZ = '#0a2540', CINZA = '#666666';
   let logo = null, ass = null;
   try { logo = await jpegDe('icons/logo.png', 240); } catch (e) { /* sem logo */ }
@@ -3548,7 +3609,7 @@ $app.addEventListener('click', async (ev) => {
     case 'excluirFunc': { const f = S.funcs.find((x) => x.id === el.dataset.id); if (!confirm(`Excluir ${f.nome} do cadastro? O histórico de folhas e presenças continua guardado.`)) break; await S.store.del('funcionarios', f.id); S.funcs = S.funcs.filter((x) => x !== f); telaEquipe(S.ctxEquipe); break; }
     case 'delFolha': { const M = S.meses[S.ctxEquipe]; M.folha[el.dataset.id][el.dataset.k].splice(+el.dataset.i, 1); salvarMes(S.ctxEquipe); telaEquipe(S.ctxEquipe); break; }
     case 'imprimir': window.print(); break;
-    case 'enviarPdf': if (!S.pdfPronto) { toast('O PDF ainda está sendo preparado…', true); break; } await compartilharArquivo(S.pdfPronto, S.pdfTexto || ''); break;
+    case 'enviarPdf': if (!S.pdfPronto) { toast('O PDF ainda está sendo preparado…', true); break; } await (await PDFM()).compartilharArquivo(S.pdfPronto, S.pdfTexto || ''); break;
     case 'assinRemover': if (confirm('Remover a assinatura dos relatórios?')) { delete S.cfg.assinatura; await salvarCfg(); telaAjustes(); } break;
     case 'salvarDia': {
       const mk = ctx.mk, b = el; b.disabled = true; b.textContent = 'Salvando…';

@@ -17,5 +17,15 @@
 <body>
   <div id="app"></div>
   <script type="module" src="js/app.js"></script>
+  <script>
+    // se o app não abrir em 10 s (arquivo que não carregou, internet ruim), mostra como resolver em vez de tela vazia
+    setTimeout(function () {
+      if (window.__anitaOk) return;
+      document.getElementById('app').innerHTML = '<div style="font-family:system-ui;padding:calc(2rem + env(safe-area-inset-top)) 1.5rem;max-width:28rem;margin:auto;text-align:center">' +
+        '<img src="icons/logo.png" style="width:90px"><h2>O app não carregou</h2><p>Pode ser a internet ou uma atualização que não terminou.</p>' +
+        '<p><button onclick="location.reload()" style="font-size:1.05rem;padding:.8rem 1.4rem;border-radius:10px;border:0;background:#0a2540;color:#fff">Tentar de novo</button></p>' +
+        '<p><a href="atualizar.html" style="font-size:1.05rem">Atualizar o app</a></p></div>';
+    }, 10000);
+  </script>
 </body>
 </html>
