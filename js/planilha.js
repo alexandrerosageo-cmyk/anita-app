@@ -46,8 +46,11 @@ export function montarPlanilha({ cfg, funcs, frota, meses }) {
     }
     for (const s of M.sulgasLista || []) sulgas.push([s.data, String(s.ticket || '').replace(/\.0+$/, ''), s.placa, s.nome || motorista(s.placa), s.valor, 'planilha']);
     for (const d of M.despesasLegado || []) despesas.push([nomeMesCurto(mk), null, '(planilha)', '', d.desc, '', Number(d.valor) || 0, d.obs || '']);
+    const trocadas = new Set(res.trocadas.map((t) => t.id).filter(Boolean));
+    for (const r of res.reais) despesas.push([nomeMesCurto(mk), null, r.desc, '', 'valor real (Baquiano)', '', r.valor, r.conferir ? 'pagamento a conferir' : '']);
     for (const d of M.despesas || []) {
-      despesas.push([nomeMesCurto(mk), d.data || null, nomeCat(d.cat) || d.desc, d.forn || '', d.desc || '', (d.itens || []).map((i) => i.mat).join(', '), C.valorDesp(d), d.obs || '']);
+      const fora = trocadas.has(d.id); // estimativa trocada pelo valor real: aparece, mas não soma
+      despesas.push([nomeMesCurto(mk), d.data || null, nomeCat(d.cat) || d.desc, d.forn || '', d.desc || '', (d.itens || []).map((i) => i.mat).join(', '), fora ? 0 : C.valorDesp(d), fora ? `estimativa de ${C.valorDesp(d).toFixed(2).replace('.', ',')}, trocada pelo valor real` : d.obs || '']);
       for (const i of d.itens || []) itens.push([d.data || null, d.forn || '', nomeCat(d.cat), i.mat, i.qtd || null, i.un || '', Number(i.valor) || 0]);
     }
     if ((M.folhaLegado || []).length && !M.folhaApp) {

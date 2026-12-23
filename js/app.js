@@ -5,12 +5,13 @@ import * as V from './convenio.js';
 import * as K from './cct.js';
 import * as P from './ponto.js';
 import * as E from './escala.js';
+import * as CT from './contas.js';
 const PDFM = () => import('./pdfmini.js');
 import { EMAIL_BACKUP } from './firebase-config.js';
 import { avisar, esperarEntrada, noBaquiano } from './baquiano.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.46.0';
+const VERSAO = '2.47.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -199,7 +200,7 @@ function telaSemAcessoFunc(msg) {
 }
 
 // ---------- sócio com acesso de visualização ----------
-const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos', 'nfArq', 'nfFiltro', 'nfPermitir', 'nfIr', 'cxTipo', 'enviarPdf']);
+const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos', 'nfArq', 'nfFiltro', 'nfPermitir', 'nfIr', 'cxTipo', 'enviarPdf', ...CT.ACOES_LEITURA]);
 async function verificarSocio() {
   const so = await S.store.perfilSocio();
   S.socio = so || null;
@@ -284,7 +285,8 @@ async function carregarBase() {
   if (S.cfg.categorias.some((c) => c.id === 'prolabore')) for (const f of S.cfg.despesasFixas || []) if (!f.cat && /\balex\b/i.test(f.desc || '')) f.cat = 'prolabore';
   S.funcs = await S.store.list('funcionarios');
   S.frota = ((await S.store.get('frota', 'lista')) || {}).veiculos || [];
-  S.meses = {};
+  S.meses = {}; S.extratoMeses = null;
+  await CT.carregarReais(S.store);
   S.acessos = await S.store.list('equipeAcesso').catch(() => []);
 }
 
@@ -428,6 +430,8 @@ async function rotear() {
     else if (rota === 'escala') await telaEscala(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'sulgas') { if (a) await telaSulgas(a); else await telaSulgasAberto(); }
     else if (rota === 'despesas') await telaDespesas(a || mkDe(hojeISO()));
+    else if (rota === 'contas') await CT.telaContas();
+    else if (rota === 'extrato') await CT.telaExtrato(a);
     else if (rota === 'convpdf') await telaConvPdf(a);
     else if (rota === 'sulgaspdf') await telaSulgasPdf(a || 'aberto');
     else if (rota === 'pagtopdf') await telaPagtoPdf(a || somaMes(mkDe(hojeISO()), -1));
@@ -443,7 +447,7 @@ function moldura(corpo, titulo) {
   const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás'], ['nfs', '📑', 'NF'], ['compras', '🛒', 'Compras']];
   return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}${S.store && S.store.modo === 'firebase' && S.store.usuario() ? `<small class="quem">👤 ${esc(S.store.usuario().email || '')}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
   <main>${S.alertaRegras && !S.socio ? '<a class="alerta-regras" href="#/ajustes">⚠️ As regras de segurança do Firebase não estão publicadas: funcionários conseguem ver dados de administrador. Toque para ver como resolver.</a>' : ''}${corpo}</main>
-  <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias' || r === 'comunicados') && k === 'equipe') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
+  <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias' || r === 'comunicados') && k === 'equipe') || ((r === 'contas' || r === 'extrato') && k === 'despesas') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 }
 
 // ---------- TELA: dia ----------
@@ -2872,8 +2876,10 @@ async function telaDespesas(mk) {
   const M = await mes(mk);
   if (S.ctxDesp !== mk) S.despEd = null;
   S.ctxDesp = mk;
-  const lista = (M.despesas || []).map((d, i) => ({ ...d, _i: i, total: C.valorDesp(d) }));
-  const total = C.r2(lista.reduce((a, d) => a + d.total, 0));
+  const res = C.resultadoMes(C.apuraMes(mk, M, S.cfg, S.funcs), M, S.cfg, S.funcs);
+  const fora = new Set(res.trocadas.map((t) => t.id).filter(Boolean)); // estimativas trocadas pelo valor real: guardadas, mas não somam
+  const lista = (M.despesas || []).map((d, i) => ({ ...d, _i: i, total: C.valorDesp(d) })).filter((d) => !fora.has(d.id));
+  const total = C.r2([...lista, ...res.reais.map((x) => ({ total: x.valor }))].reduce((a, d) => a + d.total, 0));
   const itens = lista.flatMap((d) => (d.itens || []).map((i) => ({ ...i, forn: d.forn })));
   const ed = S.despEd;
   const fixasLancadas = lista.some((d) => d.fixa);
@@ -2908,14 +2914,15 @@ async function telaDespesas(mk) {
   })();
 
   const autoMes = !M.semAuto && mk > ULTIMO_MES_PLANILHA;
-  const corpo = `
+  const corpo = `${CT.abas('despesas')}
   <div class="navdata"><a class="btn ic" href="#/despesas/${somaMes(mk, -1)}">‹</a><b class="titmes">${nomeMes(mk)}</b><a class="btn ic" href="#/despesas/${somaMes(mk, 1)}">›</a></div>
-  <div class="kpis"><div class="kpi"><small>Despesas lançadas</small><b>${brl(total)}</b></div><div class="kpi"><small>Lançamentos</small><b>${lista.length}</b></div></div>
+  <div class="kpis"><div class="kpi"><small>Despesas lançadas</small><b>${brl(total)}</b></div><div class="kpi"><small>Lançamentos</small><b>${lista.length + res.reais.length}</b></div></div>
   ${editor || `<div class="linha"><button class="btn grande" data-act="novaDesp">+ Nova despesa</button></div>
     ${(S.cfg.despesasFixas || []).length && !fixasLancadas && mk > MES_PARCIAL_PLANILHA ? `<button class="btn link" data-act="lancarFixas">Lançar despesas fixas do mês (${S.cfg.despesasFixas.map((d) => esc(d.desc)).join(', ')})</button>` : ''}`}
 
-  ${autoMes ? `<p class="mini centro">Salários, VT, prêmios e impostos entram sozinhos (da folha e do caixa) no resultado do mês. Aqui lance as demais despesas.</p>` : ''}
-  ${lista.length ? `<section class="card"><h3>Por tipo</h3>${barras(porTipo(lista))}</section>` : ''}
+  ${autoMes ? `<p class="mini centro">Salários, VT, prêmios e impostos entram sozinhos (da folha e do caixa) no resultado do mês. Aqui lance as demais despesas. A guia do Simples paga em Contas a pagar entra no lugar da estimativa.</p>` : ''}
+  ${CT.cartaoReais(mk, res)}
+  ${lista.length || res.reais.length ? `<section class="card"><h3>Por tipo</h3>${barras(porTipo([...lista, ...res.reais]))}</section>` : ''}
 
   <section class="card"><h3>Lançamentos</h3>
     ${lista.length ? `<table class="tab"><tbody>${[...lista].sort((a, b) => (b.data || '').localeCompare(a.data || '')).map((d) => `<tr data-act="editarDesp" data-i="${d._i}" class="clic">
@@ -3314,6 +3321,7 @@ async function importar(file) {
       await S.store.set('meses', mk, { ...novo, ...atual, ...(h.tipo === 'estacionamento-anita-backup' ? novo : {}), dias, folhaLegado: novo.folhaLegado || atual.folhaLegado, despesasLegado: novo.despesasLegado || atual.despesasLegado, sulgasLista: novo.sulgasLista || atual.sulgasLista });
       status(`Importando ${++i}/${ks.length}`);
     }
+    if (h.tipo === 'estacionamento-anita-backup') for (const c of ['valoresReais', 'contas', 'extrato']) for (const { id, ...d } of h[c] || []) await S.store.set(c, id, d);
     await carregarBase(); toast('Histórico importado!'); status('Salvo ✓'); location.hash = '#/mes/' + mkDe(hojeISO()); rotear();
   } catch (e) { toast('Falha ao importar: ' + e.message, true); }
 }
@@ -3372,10 +3380,13 @@ async function exportar() {
   const meses = {};
   for (const m of await S.store.list('meses')) { const { id, ...r } = m; meses[id] = r; }
   const out = { tipo: 'estacionamento-anita-backup', versao: 1, gerado: new Date().toISOString(), config: S.cfg, funcionarios: S.funcs, frota: S.frota, meses };
+  for (const c of ['valoresReais', 'contas', 'extrato']) out[c] = await S.store.list(c).catch(() => []);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
   a.download = `backup-anita-${hojeISO()}.json`; a.click();
 }
+
+CT.ligar({ S, $app, esc, brl, num, fmtN, dataBR, hojeISO, somaMes, nomeMes, toast, moldura, mes, gravarMes, uid, nomeCat, telaDespesas });
 
 // ---------- eventos (delegação) ----------
 $app.addEventListener('click', async (ev) => {
@@ -3385,6 +3396,7 @@ $app.addEventListener('click', async (ev) => {
   const act = el.dataset.act;
   if (act === 'irData' || act === 'feriado') return;
   if (S.leitura && !ACOES_LIVRES.has(act)) { toast('Seu acesso é só de visualização', true); return; }
+  if (await CT.acao(act, el)) return;
   const ctx = S.ctxDia;
   switch (act) {
     case 'tipo': S.tipoSel = el.dataset.t; telaDia(ctx.iso); break;

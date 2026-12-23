@@ -5,6 +5,7 @@
 //   GMAIL_SENHA_APP             senha de app do Gmail de alexandrerosageo@gmail.com
 import nodemailer from 'nodemailer';
 import { montarPlanilha, nomeArquivoBackup } from '../js/planilha.js';
+import { definirReais } from '../js/reais.js';
 import { FIREBASE_PADRAO, EMAIL_BACKUP } from '../js/firebase-config.js';
 
 const { APP_EMAIL, APP_SENHA, GMAIL_SENHA_APP } = process.env;
@@ -54,11 +55,12 @@ async function colecao(token, col) {
 
 const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); // horário de Brasília
 const token = await login();
-const [config, funcionarios, frota, meses] = await Promise.all(['config', 'funcionarios', 'frota', 'meses'].map((c) => colecao(token, c)));
+const [config, funcionarios, frota, meses, reais] = await Promise.all(['config', 'funcionarios', 'frota', 'meses', 'valoresReais'].map((c) => colecao(token, c)));
 const cfg = config.find((d) => d.id === 'app') || {};
 const dadosMeses = Object.fromEntries(meses.map(({ id, ...m }) => [id, m]));
 if (!meses.length) throw new Error('Nenhum mês encontrado no Firestore — backup não enviado.');
 
+definirReais(reais);
 const bytes = montarPlanilha({ cfg, funcs: funcionarios, frota: (frota.find((d) => d.id === 'lista') || {}).veiculos || [], meses: dadosMeses });
 const nome = nomeArquivoBackup(hoje);
 

@@ -500,3 +500,8 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .cx-azul { border-left-color: #1d5fa8; } .cx-verm { border-left-color: #d33; } .cx-verde { border-left-color: #1d7a3e; } .cx-amar { border-left-color: #f0a91b; } .cx-cinza { border-left-color: #8a929c; }
 .cx-nota.adm { background: #f2f6fb; }
 .cx-func textarea { width: 100%; font: inherit; padding: .45rem; border: 1px solid #ccd3db; border-radius: 8px; }
+.abas-desp .btn { flex: 1; padding: .5rem .4rem; font-size: .85rem; }
+.btn.sel { background: var(--azul); color: #fff; border-color: var(--azul); }
+.btn.mini-f { font-size: .75rem; padding: .35rem .6rem; }
+.tab s { color: var(--suave); }
+.tab .alerta { color: #9a4b00; font-weight: 600; }

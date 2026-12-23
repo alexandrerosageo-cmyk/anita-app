@@ -1,4 +1,5 @@
 import * as E from './escala.js';
+import { aplicarReais } from './reais.js';
 // Regras do Programa de Premiação da Lavagem (Regulamento, Cláusulas 1, 3 e 4)
 // e cálculos do mês. Funções puras: não acessam banco nem tela.
 
@@ -262,13 +263,14 @@ export const aoContador = (ap) => r2(ap.tot.receita - dinheiroMes(ap));
 
 export function resultadoMes(ap, mes, cfg, funcs) {
   mes = mes || {};
-  const manuais = (mes.despesas || []).map((x) => ({ ...x, valor: valorDesp(x), auto: false }));
+  const lancadas = (mes.despesas || []).map((x) => ({ ...x, valor: valorDesp(x), auto: false }));
   if (mes.despesasLegado || mes.semAuto) {
-    const desp = [...(mes.despesasLegado || []).map((x) => ({ ...x, auto: false, legado: true })), ...manuais];
+    const { manuais, legadas, trocadas, reais } = aplicarReais(ap.mk, { auto: [], manuais: lancadas, legadas: mes.despesasLegado || [] });
+    const desp = [...legadas.map((x) => ({ ...x, auto: false, legado: true })), ...manuais];
     const total = r2(desp.reduce((a, b) => a + (Number(b.valor) || 0), 0));
-    return { auto: [], manuais, legadas: mes.despesasLegado || [], despesas: desp, total, resultado: r2(ap.tot.receita - total), legado: true };
+    return { auto: [], manuais, legadas, trocadas, reais, despesas: desp, total, resultado: r2(ap.tot.receita - total), legado: true };
   }
-  const auto = [];
+  const calculadas = [];
   {
     let sal = 0, vt = 0, pr = 0, ex = 0;
     for (const f of funcs) {
@@ -277,16 +279,18 @@ export function resultadoMes(ap, mes, cfg, funcs) {
       const fo = folhaFunc(f, pf, folhaEfetiva(mes, ap.mk)[f.id], cfg, ap.mk);
       sal += fo.salario; vt += fo.vt; pr += fo.premio; ex += fo.extras - fo.descontos;
     }
-    auto.push({ desc: 'Salários', valor: r2(sal), auto: true });
-    auto.push({ desc: 'VT', valor: r2(vt), auto: true });
-    auto.push({ desc: 'Prêmios', valor: r2(pr), auto: true });
-    if (ex) auto.push({ desc: ex > 0 ? 'Extras da folha (líquido)' : 'Descontos da folha (líquido)', valor: r2(ex), auto: true });
+    calculadas.push({ desc: 'Salários', valor: r2(sal), auto: true });
+    calculadas.push({ desc: 'VT', valor: r2(vt), auto: true });
+    calculadas.push({ desc: 'Prêmios', valor: r2(pr), auto: true });
+    if (ex) calculadas.push({ desc: ex > 0 ? 'Extras da folha (líquido)' : 'Descontos da folha (líquido)', valor: r2(ex), auto: true });
   }
   const imp = r2(aoContador(ap) * (Number(cfg.impostoPct) || 0) / 100);
-  auto.push({ desc: `Impostos (${cfg.impostoPct}% s/ valor ao contador)`, valor: imp, auto: true });
+  // de dez/2026 em diante, a guia lançada nas despesas vale no lugar da estimativa
+  if (!(ap.mk >= '2026-12' && lancadas.some((x) => x.cat === 'impostos'))) calculadas.push({ desc: `Impostos (${cfg.impostoPct}% s/ valor ao contador)`, valor: imp, auto: true });
+  const { auto, manuais, trocadas, reais } = aplicarReais(ap.mk, { auto: calculadas, manuais: lancadas, legadas: [] });
   const desp = [...auto, ...manuais];
   const total = r2(desp.reduce((a, b) => a + (Number(b.valor) || 0), 0));
-  return { auto, manuais, legadas: [], despesas: desp, total, resultado: r2(ap.tot.receita - total), legado: false };
+  return { auto, manuais, legadas: [], trocadas, reais, despesas: desp, total, resultado: r2(ap.tot.receita - total), legado: false };
 }
 
 // Período Sulgás: do dia 19 ao dia 18 do mês seguinte

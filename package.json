@@ -2,8 +2,11 @@
   "name": "anita-app",
   "private": true,
   "type": "module",
-  "description": "App de gestão do Estacionamento Anita. O package.json serve só para o envio automático do backup (GitHub Actions).",
+  "description": "App de gestão do Estacionamento Anita. O package.json serve só para os testes e o envio automático do backup (GitHub Actions).",
   "dependencies": {
     "nodemailer": "^6.9.16"
+  },
+  "scripts": {
+    "test": "node --test testes/*.test.mjs"
   }
 }
