@@ -97,6 +97,7 @@ index.html            página do app
 styles.css            visual
 js/calc.js            regras do regulamento e cálculos (prêmio, folha, resultado)
 js/store.js           banco: Firebase ou local no aparelho
+js/baquiano.js        entrada direta quando o app abre dentro do Baquiano
 js/app.js             telas
 manifest.webmanifest  instalação no celular
 sw.js                 funcionamento offline

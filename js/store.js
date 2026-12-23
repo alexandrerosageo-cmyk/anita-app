@@ -56,13 +56,20 @@ class LocalStore {
 }
 
 class FirebaseStore {
-  constructor(cfg) { this.cfg = cfg; this.modo = 'firebase'; }
+  // dentro do Baquiano (embutido) nada fica guardado no aparelho: nem a sessão, nem os dados
+  constructor(cfg, embutido = false) { this.cfg = cfg; this.modo = 'firebase'; this.embutido = embutido; }
   async init() {
     const [{ initializeApp }, fs, au] = await Promise.all([
       import(FB + 'firebase-app.js'), import(FB + 'firebase-firestore.js'), import(FB + 'firebase-auth.js'),
     ]);
     this.fs = fs; this.au = au;
     this.app = initializeApp(this.cfg);
+    if (this.embutido) {
+      this.db = fs.initializeFirestore(this.app, { localCache: fs.memoryLocalCache() });
+      this.auth = au.initializeAuth(this.app, { persistence: au.inMemoryPersistence });
+      this.user = null;
+      return false;
+    }
     try {
       this.db = fs.initializeFirestore(this.app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
     } catch (e) { this.db = fs.getFirestore(this.app); }
@@ -79,6 +86,7 @@ class FirebaseStore {
     return !!this.user;
   }
   async entrar(email, senha) { const c = await this.au.signInWithEmailAndPassword(this.auth, email, senha); this.user = c.user; }
+  async entrarComToken(token) { const c = await this.au.signInWithCustomToken(this.auth, token); this.user = c.user; }
   usuario() { return this.user; }
   // ao sair, apaga também os dados guardados no aparelho, para o próximo usuário não ver nada do anterior
   async sair() {
@@ -186,7 +194,8 @@ export function interpretarConfig(txt) {
   return obj;
 }
 
-export function criarStore() {
+export function criarStore(embutido = false) {
+  if (embutido) return new FirebaseStore(FIREBASE_PADRAO, true);
   const cfg = lerConfigFirebase();
   return cfg ? new FirebaseStore(cfg) : new LocalStore();
 }
