@@ -97,6 +97,8 @@ index.html            página do app
 styles.css            visual
 js/calc.js            regras do regulamento e cálculos (prêmio, folha, resultado)
 js/store.js           banco: Firebase ou local no aparelho
+js/reais.js           valor real no lugar da estimativa (aluguel, salários, impostos…)
+js/contas.js          contas a pagar e a receber, extrato do banco
 js/baquiano.js        entrada direta quando o app abre dentro do Baquiano
 js/app.js             telas
 manifest.webmanifest  instalação no celular
@@ -104,4 +106,4 @@ sw.js                 funcionamento offline
 firestore.rules       quem pode acessar os dados
 ```
 
-Dados no Firestore: `config/app`, `funcionarios/{id}`, `frota/lista`, `meses/{AAAA-MM}` (um documento por mês com dias, despesas e folha).
+Dados no Firestore: `config/app`, `funcionarios/{id}`, `frota/lista`, `meses/{AAAA-MM}` (um documento por mês com dias, despesas e folha), `valoresReais/{AAAA-MM}` (valor real de cada rubrica; a estimativa fica em `meses`), `contas/{id}` e `extrato/{AAAA-MM}`.
