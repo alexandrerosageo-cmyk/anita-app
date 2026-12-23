@@ -37,6 +37,107 @@ service cloud.firestore {
     match /portal/{fid} {
       allow read: if funcionario(fid);
     }
+    // comunicados (PDFs): só os publicados e endereçados ao funcionário
+    function veComunicado(d) {
+      return request.auth != null && d.publicado == true
+        && ((exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
+              && (d.todos == true || acesso().funcId in d.para))
+            || perfilNF());
+    }
+    match /comunicados/{id} {
+      allow read: if veComunicado(resource.data);
+    }
+    match /comunicadosArq/{id} {
+      allow read: if veComunicado(resource.data);
+    }
+    // confirmação de leitura: o funcionário só registra a própria, com a hora do servidor
+    match /comunicadosLidos/{id} {
+      allow create, update: if request.resource.data.fid is string
+        && (funcionario(request.resource.data.fid)
+            || (perfilNF() && request.resource.data.fid == 'nf:' + request.auth.token.email))
+        && id == request.resource.data.com + '_' + request.resource.data.fid
+        && request.resource.data.em == request.time;
+    }
+    // notas fiscais: funcionários liberados pedem e enviam ao cliente; o perfil "Nota fiscal" emite
+    function podeNF() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
+        && acesso().nf == true;
+    }
+    function perfilNF() {
+      return request.auth != null && request.auth.token.email != null
+        && exists(/databases/$(database)/documents/perfisNF/$(request.auth.token.email));
+    }
+    match /perfisNF/{email} {
+      allow read: if request.auth != null && request.auth.token.email == email;
+    }
+    match /nfs/{id} {
+      allow read: if podeNF() || perfilNF();
+      allow create: if podeNF()
+        && request.resource.data.solicitante == acesso().funcId
+        && request.resource.data.status == 'pendente'
+        && request.resource.data.criado == request.time;
+      allow update: if (perfilNF()
+          && resource.data.status in ['pendente', 'emitida']
+          && request.resource.data.status == 'emitida'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'nf'])
+          && request.resource.data.nf.em == request.time)
+        || (podeNF()
+          && resource.data.status in ['emitida', 'enviada']
+          && request.resource.data.status == 'enviada'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'enviada'])
+          && request.resource.data.enviada.fid == acesso().funcId
+          && request.resource.data.enviada.em == request.time);
+    }
+    // contas a pagar: o perfil "Nota fiscal" com esse acesso vê, lança e paga; as sigilosas (salários etc.) ficam só com administradores e sócios
+    function perfilContas() {
+      return perfilNF() && get(/databases/$(database)/documents/perfisNF/$(request.auth.token.email)).data.get('contas', false) == true;
+    }
+    function contaLiberada(d) {
+      return d.tipo == 'pagar' && d.sigilosa == false;
+    }
+    match /contas/{id} {
+      allow read: if perfilContas() && contaLiberada(resource.data);
+      allow create: if perfilContas() && contaLiberada(request.resource.data) && !('origem' in request.resource.data) && !('mesLancado' in request.resource.data);
+      allow update: if perfilContas() && contaLiberada(resource.data) && contaLiberada(request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['origem', 'mesLancado']);
+    }
+    match /nfsArq/{id} {
+      allow read: if podeNF() || perfilNF();
+      allow create: if (podeNF() && id.matches('.*_anexo_[0-9]+')) || (perfilNF() && id.matches('.*_nf_[0-9]+'));
+      allow update: if perfilNF() && id.matches('.*_nf_[0-9]+');
+    }
+    // lista de compras: funcionários liberados pedem; só o administrador registra entregas
+    function podeCompras() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
+        && acesso().compras == true;
+    }
+    match /compras/{id} {
+      allow read: if podeCompras();
+      allow create: if podeCompras()
+        && request.resource.data.solicitante == acesso().funcId
+        && request.resource.data.status == 'pedido'
+        && request.resource.data.criado == request.time;
+    }
+    // registro de acessos: cada usuário grava só o próprio, com a hora do servidor (ler: só administrador)
+    match /logAcessos/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.em == request.time;
+    }
+    // livro do caixa: atendentes liberados leem e escrevem (não alteram nem apagam)
+    function podeCaixa() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
+        && acesso().caixa == true;
+    }
+    match /caixaNotas/{id} {
+      allow read: if podeCaixa();
+      allow create: if podeCaixa()
+        && request.resource.data.autor == acesso().funcId
+        && request.resource.data.criado == request.time;
+    }
     match /ponto/{fid}/marcas/{m} {
       allow read: if funcionario(fid);
       // só marca o horário de agora (do servidor), não edita nem apaga

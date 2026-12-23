@@ -11,7 +11,7 @@ import { EMAIL_BACKUP } from './firebase-config.js';
 import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.47.1';
+const VERSAO = '2.48.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -287,6 +287,7 @@ async function carregarBase() {
   S.frota = ((await S.store.get('frota', 'lista')) || {}).veiculos || [];
   S.meses = {}; S.extratoMeses = null;
   await CT.carregarReais(S.store);
+  await CT.sincronizar();
   S.acessos = await S.store.list('equipeAcesso').catch(() => []);
 }
 
@@ -1116,12 +1117,12 @@ function prepararFolhaDaPlanilha(M, mk) {
 }
 
 // ---------- PONTO VIRTUAL e PORTAL DO FUNCIONÁRIO ----------
-const REGRAS_FIRESTORE = (email) => `rules_version = '2';
+const REGRAS_FIRESTORE = (emails) => `rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // administradores: veem e alteram tudo
     function admin() {
-      return request.auth != null && request.auth.token.email in ['${email}'];
+      return request.auth != null && request.auth.token.email in [${emails.map((e) => `'${e}'`).join(', ')}];
     }
     function acesso() {
       return get(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid)).data;
@@ -1204,6 +1205,19 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'enviada'])
           && request.resource.data.enviada.fid == acesso().funcId
           && request.resource.data.enviada.em == request.time);
+    }
+    // contas a pagar: o perfil "Nota fiscal" com esse acesso vê, lança e paga; as sigilosas (salários etc.) ficam só com administradores e sócios
+    function perfilContas() {
+      return perfilNF() && get(/databases/$(database)/documents/perfisNF/$(request.auth.token.email)).data.get('contas', false) == true;
+    }
+    function contaLiberada(d) {
+      return d.tipo == 'pagar' && d.sigilosa == false;
+    }
+    match /contas/{id} {
+      allow read: if perfilContas() && contaLiberada(resource.data);
+      allow create: if perfilContas() && contaLiberada(request.resource.data) && !('origem' in request.resource.data) && !('mesLancado' in request.resource.data);
+      allow update: if perfilContas() && contaLiberada(resource.data) && contaLiberada(request.resource.data)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['origem', 'mesLancado']);
     }
     match /nfsArq/{id} {
       allow read: if podeNF() || perfilNF();
@@ -1500,7 +1514,7 @@ async function telaPontoEquipe(mk) {
   </section>
   <section class="card"><details><summary><b>Regras de segurança do Firebase</b> <small>passo obrigatório, uma vez</small></summary>
     <p class="mini">Copie e cole no Firebase: console.firebase.google.com → projeto → Firestore Database → Regras → Publicar.</p>
-    <textarea id="regrasFs" rows="10" style="width:100%;font-family:monospace;font-size:.7rem">${esc(REGRAS_FIRESTORE((S.store.usuario() || {}).email || 'SEU_EMAIL@gmail.com'))}</textarea>
+    <textarea id="regrasFs" rows="10" style="width:100%;font-family:monospace;font-size:.7rem">${esc(REGRAS_FIRESTORE([...new Set([(S.store.usuario() || {}).email || 'SEU_EMAIL@gmail.com', ...(S.cfg.admins || [])].map((x) => String(x).toLowerCase()))]))}</textarea>
     <button class="btn" data-act="copiarRegras">📋 Copiar regras</button>
   </details></section>
   <p class="mini">Controle interno de jornada. Empresas com até 20 empregados não são obrigadas a ter ponto; para usar como registro oficial (REP-P), confirmem com o contador. Banco de horas precisa de acordo escrito com o funcionário (CCT, cl. 27ª: compensação em até 360 dias).</p>`;
@@ -2010,12 +2024,20 @@ async function nfEnviarCliente(id) {
 
 // --- perfil "Nota fiscal" (terceirizada) ---
 async function iniciarNF(perfilNF) {
-  S.modoNF = true; S.nfPerfil = perfilNF; document.title = 'Notas fiscais · Anita';
+  S.modoNF = true; S.nfPerfil = perfilNF;
+  if (perfilNF.contas === true) S.cfg = { categorias: [...CATEGORIAS_PADRAO(), ...CATS_FOLHA.filter((c) => !CATEGORIAS_PADRAO().some((x) => x.id === c.id))] }; // não lê a configuração do app document.title = 'Notas fiscais · Anita';
   window.addEventListener('hashchange', () => telaNF());
   await telaNF();
-  vigiarNF('anita.nfVistosNF', (n) => n.status === 'pendente', () => telaNF(), (k) => (k === 1 ? 'Nova solicitação de nota fiscal' : `${k} novas solicitações de nota fiscal`), 'Abra o app do Anita para emitir.');
+  vigiarNF('anita.nfVistosNF', (n) => n.status === 'pendente', () => { if (location.hash.split('/')[1] !== 'contas') telaNF(); }, (k) => (k === 1 ? 'Nova solicitação de nota fiscal' : `${k} novas solicitações de nota fiscal`), 'Abra o app do Anita para emitir.');
 }
+// topo e abas do perfil "Nota fiscal" quando ele também tem Contas a pagar
+const abasNF = (ativa) => S.nfPerfil.contas !== true ? '' : `<div class="linha abas-desp">${[['pendentes', 'Notas fiscais'], ['contas', 'Contas a pagar']].map(([k, t]) => `<a class="btn ${k === ativa ? 'sel' : ''}" href="#/${k}">${t}</a>`).join('')}</div>`;
+const molduraNF = (corpo) => `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Contas a pagar</b><small>Anita Parking · ${esc(S.nfPerfil.nome || '')}</small></span></div></header><main class="func-app">${abasNF('contas')}${corpo}</main>`;
 async function telaNF() {
+  if (S.nfPerfil.contas === true && location.hash.split('/')[1] === 'contas') {
+    try { await CT.telaContas(); } catch (e) { $app.innerHTML = molduraNF(`<section class="card"><p class="erro">${ehPermissao(e) ? 'As contas a pagar ainda não foram liberadas para você. Avise o Alexandre.' : esc(e.message)}</p></section>`); }
+    return;
+  }
   let nfs = [], erro = '';
   try { nfs = await S.store.list('nfs'); } catch (e) { erro = ehPermissao(e) ? 'Seu acesso ainda não foi liberado. Avise o Alexandre.' : e.message; }
   S.nfCache = nfs;
@@ -2042,6 +2064,7 @@ async function telaNF() {
   </details>`;
   $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Notas fiscais</b><small>Anita Parking · ${esc(S.nfPerfil.nome || '')}</small></span></div><span class="topo-dir"><a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
   <main class="func-app">
+    ${abasNF('pendentes')}
     ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}
     ${blocoComsNovos}
     ${S.nfAviso || ''}
@@ -2116,7 +2139,7 @@ async function telaNFAdmin(mkSel) {
     <p class="mini">Quem está marcado vê o espaço "Notas fiscais" no app do ponto: faz pedidos, recebe as notas prontas e envia ao cliente.</p>
   </section>
   <section class="card"><h3>Perfil "Nota fiscal" (quem emite)</h3>
-    ${perfis.length ? perfis.map((p) => `<div class="item-folha"><span class="fixo-desc"><b>${esc(p.nome || p.id)}</b> · ${esc(p.id)}${p.whats ? ' · WhatsApp ' + esc(p.whats) : ''}</span><button class="btn link mini perigo" data-act="nfRemoverPerfil" data-email="${esc(p.id)}">remover</button></div>`).join('') : '<p class="mini">Nenhum perfil cadastrado ainda.</p>'}
+    ${perfis.length ? perfis.map((p) => `<div class="item-folha"><span class="fixo-desc"><b>${esc(p.nome || p.id)}</b> · ${esc(p.id)}${p.whats ? ' · WhatsApp ' + esc(p.whats) : ''}<br><label class="chk mini"><input type="checkbox" data-act="nfContas" data-email="${esc(p.id)}" ${p.contas === true ? 'checked' : ''}> Também vê, lança e paga as Contas a pagar</label></span><button class="btn link mini perigo" data-act="nfRemoverPerfil" data-email="${esc(p.id)}">remover</button></div>`).join('') : '<p class="mini">Nenhum perfil cadastrado ainda.</p>'}
     <form id="fPerfilNF" class="grade-folha">
       <label>Nome<input name="nome" required placeholder="ex.: Escritório Contábil"></label>
       <label>E-mail de acesso<input name="email" type="email" required autocomplete="off"></label>
@@ -2124,7 +2147,7 @@ async function telaNFAdmin(mkSel) {
       <label>WhatsApp para avisos<input name="whats" inputmode="tel" placeholder="(51) 9…"></label>
       <button class="btn">Criar perfil</button>
     </form>
-    <p class="mini">Esse perfil entra no mesmo endereço do app e só vê as notas fiscais: as que precisa emitir e as já emitidas.</p>
+    <p class="mini">Esse perfil entra no mesmo endereço do app e só vê as notas fiscais: as que precisa emitir e as já emitidas. Com <b>Contas a pagar</b> marcado, vê também as contas, menos as marcadas “só administradores”. Não vê salários, resultado nem ajustes.</p>
   </section>`;
   $app.innerHTML = moldura(corpo, 'Notas fiscais');
   S.nfAviso = '';
@@ -2148,7 +2171,8 @@ async function telaNFAdmin(mkSel) {
     let aviso = '';
     try { await S.store.criarAcesso(email, senha); }
     catch (e) { if (/email-already-in-use/.test(e.code || e.message)) aviso = ' (esse e-mail já tinha conta: entra com a senha que já usa)'; else { fp.querySelector('button').disabled = false; return toast('Não consegui criar: ' + e.message, true); } }
-    await S.store.set('perfisNF', email, { nome: String(fd.get('nome')).trim(), email, whats: String(fd.get('whats') || '').trim(), criado: new Date().toISOString() });
+    const ja = await S.store.get('perfisNF', email);
+    await S.store.set('perfisNF', email, { ...(ja && ja.contas === true ? { contas: true } : {}), nome: String(fd.get('nome')).trim(), email, whats: String(fd.get('whats') || '').trim(), criado: new Date().toISOString() });
     agendarPortal(); toast('Perfil criado' + aviso); telaNFAdmin(mk);
   };
 }
@@ -3387,7 +3411,7 @@ async function exportar() {
   a.download = `backup-anita-${hojeISO()}.json`; a.click();
 }
 
-CT.ligar({ S, $app, esc, brl, num, fmtN, dataBR, hojeISO, somaMes, nomeMes, toast, moldura, mes, gravarMes, uid, nomeCat, telaDespesas });
+CT.ligar({ S, $app, esc, brl, num, fmtN, dataBR, hojeISO, somaMes, nomeMes, toast, moldura, mes, gravarMes, uid, nomeCat, telaDespesas, molduraNF });
 
 // ---------- eventos (delegação) ----------
 $app.addEventListener('click', async (ev) => {
@@ -3495,6 +3519,7 @@ $app.addEventListener('click', async (ev) => {
     case 'nfPode': { const a = S.acessos.find((x) => x.id === el.dataset.uid); if (!a) break; const { id, ...resto } = a; try { await S.store.set('equipeAcesso', id, { ...resto, nf: el.checked }); a.nf = el.checked; toast(el.checked ? 'Pode solicitar notas fiscais (vale no próximo acesso ao app)' : 'Não pode mais solicitar notas'); } catch (e) { el.checked = !el.checked; toast('Não consegui salvar: ' + e.message, true); } break; }
     case 'nfCancelar': { const n = S.nfCache.find((x) => x.id === el.dataset.id); if (n && confirm(`Cancelar o pedido de nota de ${n.cliente}?`)) { const { id, ...r } = n; await S.store.set('nfs', id, { ...r, status: 'cancelada' }); toast('Pedido cancelado'); rotear(); } break; }
     case 'nfExcluir': { const n = S.nfCache.find((x) => x.id === el.dataset.id); if (!n || !confirm(`Excluir de vez a nota de ${n.cliente}? Os arquivos também serão apagados.`)) break; for (const q of ['anexo', 'nf']) for (let i = 0; i < ((n[q] || {}).partes || 0); i++) await S.store.del('nfsArq', `${n.id}_${q}_${i}`); await S.store.del('nfs', n.id); toast('Nota excluída'); rotear(); break; }
+    case 'nfContas': { const p = await S.store.get('perfisNF', el.dataset.email); if (!p) break; await S.store.set('perfisNF', el.dataset.email, { ...p, contas: el.checked }); toast(el.checked ? 'Contas a pagar liberadas (vale no próximo acesso)' : 'Contas a pagar retiradas'); break; }
     case 'nfRemoverPerfil': if (confirm('Remover este perfil de nota fiscal? Ele deixa de ver as notas.')) { await S.store.del('perfisNF', el.dataset.email); toast('Perfil removido'); rotear(); } break;
     case 'comIr': ev.preventDefault(); (document.getElementById('comunicados-novos') || document.getElementById('comunicados')).scrollIntoView({ behavior: 'smooth' }); break;
     case 'comAbrirFunc': { await abrirComunicado(el.dataset.id, Number(el.dataset.partes), el.dataset.arq, el);
