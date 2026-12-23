@@ -7,9 +7,10 @@ import * as P from './ponto.js';
 import * as E from './escala.js';
 const PDFM = () => import('./pdfmini.js');
 import { EMAIL_BACKUP } from './firebase-config.js';
+import { avisar, esperarEntrada, noBaquiano } from './baquiano.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.45.2';
+const VERSAO = '2.46.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -359,10 +360,17 @@ function telaSemConexao() {
 }
 async function iniciar() {
   window.__anitaOk = true;
-  S.store = criarStore();
+  const embutido = noBaquiano();
+  S.store = criarStore(embutido);
   $app.innerHTML = '<div class="carregando">Carregando…</div>';
   try {
-    const logado = await S.store.init();
+    let logado = await S.store.init();
+    if (embutido) {
+      const token = await esperarEntrada();
+      if (!token) return avisar('anita:falhou');
+      try { await S.store.entrarComToken(token); logado = true; } catch (e) { console.error(e); return avisar('anita:falhou'); }
+      avisar('anita:dentro');
+    }
     if (S.store.modo === 'firebase' && !logado) return telaLogin(S.store.sessaoExpirou ? 'Sua sessão expirou (a senha pode ter sido trocada). Entre de novo.' : '');
     if ((await decidirPerfil()) !== 'admin') return;
   } catch (e) {
