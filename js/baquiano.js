@@ -4,7 +4,7 @@ export const ORIGENS = ['https://sistema-anglo-poa.web.app', 'https://sistema-an
 
 export const noBaquiano = (janela = window) => janela.parent !== janela && new URLSearchParams(janela.location.search).get('baquiano') === '1';
 
-export function avisar(tipo, janela = window) { for (const o of ORIGENS) janela.parent.postMessage({ tipo }, o); }
+export function avisar(tipo, janela = window, extra = {}) { for (const o of ORIGENS) janela.parent.postMessage({ ...extra, tipo }, o); }
 
 // avisa que abriu e espera a entrada (token de uso imediato); null se não vier a tempo
 export function esperarEntrada(janela = window, limite = 40000) {
@@ -17,5 +17,15 @@ export function esperarEntrada(janela = window, limite = 40000) {
     const t = setTimeout(() => fim(null), limite);
     janela.addEventListener('message', ouvir);
     avisar('anita:pronto', janela);
+  });
+}
+
+// Botão "Voltar ao Baquiano": o quadro vai fechar. Grava antes o que ainda não foi salvo e responde se deu certo.
+export function antesDeSair(gravar, janela = window) {
+  janela.addEventListener('message', async (e) => {
+    if (!ORIGENS.includes(e.origin) || e.source !== janela.parent || !e.data || e.data.tipo !== 'baquiano:sair') return;
+    let salvo = true;
+    try { await gravar(); } catch { salvo = false; }
+    avisar('anita:pode-sair', janela, { salvo });
   });
 }

@@ -8,10 +8,10 @@ import * as E from './escala.js';
 import * as CT from './contas.js';
 const PDFM = () => import('./pdfmini.js');
 import { EMAIL_BACKUP } from './firebase-config.js';
-import { avisar, esperarEntrada, noBaquiano } from './baquiano.js';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.47.0';
+const VERSAO = '2.47.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -363,6 +363,7 @@ function telaSemConexao() {
 async function iniciar() {
   window.__anitaOk = true;
   const embutido = noBaquiano();
+  if (embutido) antesDeSair(() => Promise.all(Object.keys(S.pendente).filter((mk) => S.pendente[mk]).map(gravarMes)));
   S.store = criarStore(embutido);
   $app.innerHTML = '<div class="carregando">Carregando…</div>';
   try {
