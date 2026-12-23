@@ -89,14 +89,48 @@ service cloud.firestore {
           && request.resource.data.enviada.fid == acesso().funcId
           && request.resource.data.enviada.em == request.time);
     }
-    // contas a pagar: o perfil "Nota fiscal" com esse acesso vê, lança e paga; as sigilosas (salários etc.) ficam só com administradores e sócios
+    // contas a pagar: o perfil "Nota fiscal" com esse acesso vê, lança e paga; as sigilosas (salários etc.) ficam com administradores, sócios e o perfil financeiro
     function perfilContas() {
       return perfilNF() && get(/databases/$(database)/documents/perfisNF/$(request.auth.token.email)).data.get('contas', false) == true;
+    }
+    // financeiro completo: vê tudo do dinheiro e edita, menos o lançamento do dia (meses.dias), os acessos e os ajustes
+    function perfilFin() {
+      return perfilNF() && get(/databases/$(database)/documents/perfisNF/$(request.auth.token.email)).data.get('financeiro', false) == true;
+    }
+    function camposMesFin() {
+      return ['despesas', 'despesasLegado', 'semAuto', 'folha', 'folhaApp', 'pagamentoPdf'];
+    }
+    match /meses/{mk} {
+      allow read: if perfilFin();
+      allow create: if perfilFin() && request.resource.data.keys().hasOnly(camposMesFin().concat(['dias']))
+        && request.resource.data.get('dias', {}).size() == 0;
+      allow update: if perfilFin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(camposMesFin());
+    }
+    match /funcionarios/{fid} {
+      allow read: if perfilFin();
+      allow update: if perfilFin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['salario', 'vtDia', 'vtDiasPadrao', 'pix', 'fixos']);
+    }
+    match /config/app {
+      allow read: if perfilFin();
+      allow update: if perfilFin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fornecedores', 'categorias', 'materiais']);
+    }
+    match /valoresReais/{mk} {
+      allow read, create, update: if perfilFin();
+    }
+    match /extrato/{mk} {
+      allow read: if perfilFin();
+    }
+    match /sulgas/{id} {
+      allow read: if perfilFin();
+    }
+    match /frota/{id} {
+      allow read: if perfilFin();
     }
     function contaLiberada(d) {
       return d.tipo == 'pagar' && d.sigilosa == false;
     }
     match /contas/{id} {
+      allow read, create, update: if perfilFin();
       allow read: if perfilContas() && contaLiberada(resource.data);
       allow create: if perfilContas() && contaLiberada(request.resource.data) && !('origem' in request.resource.data) && !('mesLancado' in request.resource.data);
       allow update: if perfilContas() && contaLiberada(resource.data) && contaLiberada(request.resource.data)
