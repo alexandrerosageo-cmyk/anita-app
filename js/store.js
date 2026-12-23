@@ -4,6 +4,7 @@
 // Coleções: config/app, funcionarios/{id}, frota/lista, meses/{AAAA-MM}
 
 import { FIREBASE_PADRAO } from './firebase-config.js';
+import { mesclar } from './mesclar.js';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const LS_CFG = 'anita.firebaseConfig';
@@ -19,6 +20,7 @@ class LocalStore {
   async init() { return true; }
   async get(col, id) { const v = localStorage.getItem(`${LS_PREFIX}${col}/${id}`); return v ? JSON.parse(v) : null; }
   async set(col, id, data) { localStorage.setItem(`${LS_PREFIX}${col}/${id}`, JSON.stringify(limpa(data))); }
+  async setMesclando(col, id, base, data) { const atual = await this.get(col, id); await this.set(col, id, atual ? mesclar(base, limpa(data), atual) : data); }
   async del(col, id) { localStorage.removeItem(`${LS_PREFIX}${col}/${id}`); }
   async list(col) {
     const out = [];
@@ -99,6 +101,20 @@ class FirebaseStore {
   }
   async get(col, id) { return this._('ler', `${col}/${id}`, async () => { const s = await this.fs.getDoc(this.fs.doc(this.db, col, id)); return s.exists() ? s.data() : null; }); }
   async set(col, id, data) { return this._('gravar', `${col}/${id}`, () => this.fs.setDoc(this.fs.doc(this.db, col, id), limpa(data))); }
+  // grava só o que eu mudei desde que li (base), por cima do que está no servidor: duas pessoas podem mexer no mesmo mês.
+  // Sem internet não dá para comparar: grava como sempre, e o Firebase envia quando a conexão voltar.
+  async setMesclando(col, id, base, data) {
+    const fs = this.fs, ref = fs.doc(this.db, col, id), meu = limpa(data);
+    if (navigator.onLine === false) return this.set(col, id, meu);
+    try {
+      return await this._('gravar', `${col}/${id}`, () => fs.runTransaction(this.db, async (t) => {
+        const s = await t.get(ref); t.set(ref, s.exists() ? limpa(mesclar(base, meu, s.data())) : meu);
+      }));
+    } catch (e) {
+      if (/unavailable|offline|deadline/i.test(e.code || e.message || '')) return this.set(col, id, meu);
+      throw e;
+    }
+  }
   async del(col, id) { return this._('apagar', `${col}/${id}`, () => this.fs.deleteDoc(this.fs.doc(this.db, col, id))); }
   async list(col) { return this._('ler', col, async () => { const q = await this.fs.getDocs(this.fs.collection(this.db, col)); return q.docs.map((d) => ({ id: d.id, ...d.data() })); }); }
   // ---- ponto: ponto/{func}/marcas/{id}; o horário vem do servidor (as regras conferem) ----

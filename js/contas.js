@@ -1,7 +1,7 @@
 // Contas a pagar e a receber, extrato do banco e valores reais do mês.
 // Coleções: contas/{id}, extrato/{AAAA-MM} (movs: { id: movimento }), valoresReais/{AAAA-MM} (ver reais.js).
 // Quem só tem o perfil "Nota fiscal" com Contas a pagar (X.S.modoNF) não lê meses nem valoresReais: ele muda a conta, e o app do
-// administrador leva a mudança para as despesas quando abre (sincronizar). Conta "sigilosa" (salário etc.) só administradores e sócios veem.
+// administrador leva a mudança para as despesas quando abre (sincronizar). Conta "sigilosa" (salário etc.) quem só tem Contas a pagar não vê.
 // Recebe do app.js (ligar) as funções comuns de tela; não guarda dados fora de S.
 import * as C from './calc.js';
 import * as R from './reais.js';
@@ -12,6 +12,7 @@ export function ligar(ctx) { X = ctx; }
 export const SITUACOES = { aberta: 'em aberto', conferir: 'pagamento a conferir', paga: 'paga', cancelada: 'cancelada' };
 const mesAntes = (mk) => X.somaMes(mk, -1);
 const soContas = () => !!X.S.modoNF;
+const quemPaga = () => (soContas() || X.S.fin ? X.S.nfPerfil.nome || '' : null);
 const SIGILO_PADRAO = ['folha', 'prolabore'];
 export const abas = (ativa) => soContas() ? '' : `<div class="linha abas-desp">${[['despesas', 'Despesas'], ['contas', 'Contas a pagar'], ['extrato', 'Extrato do banco']].map(([k, t]) => `<a class="btn ${k === ativa ? 'sel' : ''}" href="#/${k}">${t}</a>`).join('')}</div>`;
 
@@ -52,7 +53,7 @@ export async function telaContas() {
       <div class="grade2"><label>Vencimento<input type="date" name="venc" value="${ed.venc}" required></label><label>Valor<input name="valor" inputmode="decimal" value="${X.fmtN(ed.valor)}" placeholder="R$" required></label></div>
       ${tipo === 'pagar' ? `<div class="grade2"><label>Tipo<select name="cat">${S.cfg.categorias.map((c) => `<option value="${c.id}" ${ed.cat === c.id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
         ${ed.id ? '' : '<label>Repetir por quantos meses<input name="meses" inputmode="numeric" value="1"></label>'}</div>` : ''}
-      ${soContas() ? '' : `<label class="chk"><input type="checkbox" name="sigilosa" ${ed.sigilosa ? 'checked' : ''}> Só administradores e sócios veem (salário, férias, retirada)</label>`}
+      ${soContas() ? '' : `<label class="chk"><input type="checkbox" name="sigilosa" ${ed.sigilosa ? 'checked' : ''}> Reservada: só quem vê o financeiro completo (salário, férias, retirada)</label>`}
       <button class="btn grande">Salvar</button></form><button class="btn link" data-act="ctCancelar">Cancelar</button></section>`;
   const baixa = !bx ? '' : `<section class="card editor"><h3>${tipo === 'pagar' ? 'Pagar' : 'Receber'}: ${esc(bx.nome)}</h3>
     <form id="fBaixa"><div class="grade2"><label>Data<input type="date" name="data" value="${hoje}" required></label><label>Valor<input name="valor" inputmode="decimal" value="${X.fmtN(bx.valor)}" required></label></div>
@@ -65,7 +66,7 @@ export async function telaContas() {
   <section class="card"><div class="linha">${Object.entries(SITUACOES).map(([k, t]) => `<button class="btn mini-f ${filtro === k ? 'sel' : ''}" data-act="ctFiltro" data-f="${k}">${t} (${n(k)})</button>`).join('')}</div>
     ${filtro === 'conferir' && lista.length ? '<p class="mini">Vieram do Baquiano com o valor do mês, mas sem confirmação de pagamento. O valor já está no resultado. <b>Foi paga</b> só tira a marca; <b>Não existiu</b> tira o valor.</p>' : ''}
     ${lista.length ? `<table class="tab"><tbody>${lista.map((c) => `<tr><td class="${c.situacao === 'aberta' && c.venc < hoje ? 'neg' : ''}">${dataBR(c.situacao === 'paga' && c.pagoEm ? c.pagoEm : c.venc)}</td>
-      <td><b>${esc(c.nome)}</b><small>${esc([c.desc, c.tipo === 'pagar' ? X.nomeCat(c.cat) : '', c.sigilosa ? '🔒 só administradores' : '', c.por ? 'por ' + c.por : ''].filter(Boolean).join(' · '))}</small>${S.leitura ? '' : botoes(c)}</td><td class="r">${brl(c.valor)}</td></tr>`).join('')}</tbody></table><p class="somaitens">Total: <b>${brl(soma(lista))}</b></p>` : '<p class="vazio">Nenhuma conta aqui.</p>'}
+      <td><b>${esc(c.nome)}</b><small>${esc([c.desc, c.tipo === 'pagar' ? X.nomeCat(c.cat) : '', c.sigilosa ? '🔒 reservada' : '', c.por ? 'por ' + c.por : ''].filter(Boolean).join(' · '))}</small>${S.leitura ? '' : botoes(c)}</td><td class="r">${brl(c.valor)}</td></tr>`).join('')}</tbody></table><p class="somaitens">Total: <b>${brl(soma(lista))}</b></p>` : '<p class="vazio">Nenhuma conta aqui.</p>'}
   </section>`;
   X.$app.innerHTML = soContas() ? X.molduraNF(corpo) : X.moldura(corpo, 'Contas a pagar e a receber');
   const cs = document.querySelector('#fConta [name=cat]'), sg = document.querySelector('#fConta [name=sigilosa]');
@@ -100,7 +101,7 @@ const TIPOS_ESTIMADOS = ['aluguel', 'software', 'contador'];
 async function baixar(fd) {
   const { S } = X, c = S.ctBaixa, valor = X.num(fd.get('valor')), data = fd.get('data');
   if (!(valor > 0)) return X.toast('Informe o valor', true);
-  let paga = { ...c, situacao: 'paga', pagoEm: data, valor, ...(valor !== c.valor ? { valorPrevisto: c.valor } : {}), ...(soContas() ? { por: X.S.nfPerfil.nome || '' } : {}) };
+  let paga = { ...c, situacao: 'paga', pagoEm: data, valor, ...(valor !== c.valor ? { valorPrevisto: c.valor } : {}), ...(quemPaga() ? { por: quemPaga() } : {}) };
   if (c.tipo === 'pagar') paga.mes = fd.get('mes');
   if (c.tipo === 'pagar' && !soContas()) paga = await levarParaDespesas(paga);
   await gravarConta(paga); S.ctBaixa = null; X.toast(c.tipo === 'receber' ? 'Conta recebida' : soContas() ? 'Conta paga' : 'Conta paga e lançada nas despesas'); telaContas();
@@ -141,7 +142,7 @@ function reaisComSituacao(c) {
   return mudou ? novo : null;
 }
 async function conferirImportada(c, situacao) {
-  const nova = { ...c, situacao, pagoEm: situacao === 'paga' ? c.venc : null, por: soContas() ? X.S.nfPerfil.nome || '' : null };
+  const nova = { ...c, situacao, pagoEm: situacao === 'paga' ? c.venc : null, por: quemPaga() };
   if (!soContas()) { const doc = reaisComSituacao(nova); if (doc) await gravarReais(c.mes, doc); }
   await gravarConta(nova);
 }

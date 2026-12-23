@@ -11,7 +11,7 @@ import { EMAIL_BACKUP } from './firebase-config.js';
 import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.48.0';
+const VERSAO = '2.49.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -135,9 +135,19 @@ function migrarDespesasPlanilha(mk, M) {
   return true;
 }
 
+// como cada documento estava quando li: ao gravar, vai só o que mudei (duas pessoas podem mexer no mesmo mês; ver mesclar.js)
+const copia = (o) => JSON.parse(JSON.stringify(o));
+const lido = { meses: {}, funcs: {}, cfg: null };
+function guardarMes(mk, M) { if (!M.dias) M.dias = {}; S.meses[mk] = M; lido.meses[mk] = copia(M); S.lidoEm[mk] = Date.now(); }
+// ao trocar de tela, relê o mês aberto há mais de 1 minuto, para mostrar o que outra pessoa lançou
+function esquecerAntigos() {
+  let algum = false;
+  for (const mk of Object.keys(S.meses)) if (!S.pendente[mk] && Date.now() - (S.lidoEm[mk] || 0) > 60000) { delete S.meses[mk]; algum = true; }
+  if (algum) { S.todosCarregados = false; S.despEd = null; }
+}
 async function mes(mk) {
   if (!S.meses[mk]) {
-    S.meses[mk] = (await S.store.get('meses', mk)) || { dias: {} };
+    guardarMes(mk, (await S.store.get('meses', mk)) || { dias: {} });
     if (migrarDespesasPlanilha(mk, S.meses[mk])) salvarMes(mk);
     if (mk > C.ULTIMO_PREMIO_PLANILHA) {
       // prêmio copiado da planilha num mês ainda aberto: volta a ser calculado pela regra
@@ -157,11 +167,11 @@ async function mes(mk) {
   return S.meses[mk];
 }
 const timers = {};
-S.pendente = {}; S.salvoEm = {}; S.erroSalvar = {};
+S.pendente = {}; S.lidoEm = {}; S.versao = {}; S.salvoEm = {}; S.erroSalvar = {};
 const horaAgora = () => { const d = new Date(); return `${C.pad(d.getHours())}:${C.pad(d.getMinutes())}`; };
 function msgErroSalvar(e) { return ehPermissao(e) ? `Sem permissão para gravar (${(S.store.usuario() || {}).email || 'sem login'}). Saia e entre de novo.` : 'Não consegui salvar: ' + e.message; }
 function salvarMes(mk) {
-  S.pendente[mk] = true; delete S.erroSalvar[mk];
+  S.pendente[mk] = true; S.versao[mk] = (S.versao[mk] || 0) + 1; delete S.erroSalvar[mk];
   status('Alterações não salvas'); atualizarBarraSalvar();
   clearTimeout(timers[mk]);
   timers[mk] = setTimeout(() => gravarMes(mk).catch(() => {}), 1500); // proteção: grava sozinho se você esquecer
@@ -169,8 +179,12 @@ function salvarMes(mk) {
 async function gravarMes(mk) {
   clearTimeout(timers[mk]);
   try {
-    await S.store.set('meses', mk, S.meses[mk]);
-    S.pendente[mk] = false; S.salvoEm[mk] = horaAgora(); delete S.erroSalvar[mk];
+    const v = S.versao[mk], meu = copia(S.meses[mk]);
+    S.pendente[mk] = true;
+    await S.store.setMesclando('meses', mk, lido.meses[mk], meu);
+    lido.meses[mk] = meu;
+    if (S.versao[mk] === v) S.pendente[mk] = false; // se mudou durante a gravação, a próxima leva o resto
+    S.salvoEm[mk] = horaAgora(); delete S.erroSalvar[mk];
     status('Salvo ✓'); atualizarBarraSalvar();
     agendarPortal();
   } catch (e) {
@@ -200,7 +214,7 @@ function telaSemAcessoFunc(msg) {
 }
 
 // ---------- sócio com acesso de visualização ----------
-const ACOES_LIVRES = new Set(['imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos', 'nfArq', 'nfFiltro', 'nfPermitir', 'nfIr', 'cxTipo', 'enviarPdf', ...CT.ACOES_LEITURA]);
+const ACOES_LIVRES = new Set(['sairFunc', 'imprimir', 'escSemana', 'portalMes', 'sair', 'anTipo', 'anAplicar', 'detToggle', 'toggleContador', 'tipo', 'excelBaixar', 'exportar', 'copiarSulgas', 'copiarSulgasAberto', 'convCopiar', 'comAbrir', 'comIr', 'comAbrirFunc', 'comTodos', 'nfArq', 'nfFiltro', 'nfPermitir', 'nfIr', 'cxTipo', 'enviarPdf', ...CT.ACOES_LEITURA]);
 async function verificarSocio() {
   const so = await S.store.perfilSocio();
   S.socio = so || null;
@@ -210,7 +224,7 @@ function ativarLeitura() {
   if (S.leitura) return;
   S.leitura = true; document.body.classList.add('leitura');
   const bloqueia = () => Promise.reject(new Error('Seu acesso é só de visualização.'));
-  for (const m of ['set', 'del', 'setHora', 'marcarLido', 'addPonto', 'updPonto', 'delPonto', 'criarAcesso', 'trocarSenha']) if (S.store[m]) S.store[m] = bloqueia;
+  for (const m of ['set', 'setMesclando', 'del', 'setHora', 'marcarLido', 'addPonto', 'updPonto', 'delPonto', 'criarAcesso', 'trocarSenha']) if (S.store[m]) S.store[m] = bloqueia;
 }
 async function montarSeguranca() {
   const box = document.getElementById('cardSeguranca'); if (!box) return;
@@ -218,7 +232,7 @@ async function montarSeguranca() {
   const admins = (S.cfg.admins || []).map((x) => String(x).toLowerCase());
   const log = (await S.store.list('logAcessos').catch(() => [])).sort((a, b) => msDe(b.em) - msDe(a.em)).slice(0, 40);
   const aparelho = (ua) => /iphone|ipad/i.test(ua) ? 'iPhone' : /android/i.test(ua) ? ((ua.match(/;\s*([^;)]+)\)\s*AppleWebKit/) || [])[1] || 'Android') : /windows/i.test(ua) ? 'Windows' : /mac os/i.test(ua) ? 'Mac' : 'outro';
-  const papelTxt = { admin: '🔑 administrador', socio: '👁 sócio', funcionario: '👷 funcionário', notafiscal: '🧾 notas fiscais', bloqueado: '⛔ bloqueado', 'pin-errado': '⚠️ PIN errado' };
+  const papelTxt = { admin: '🔑 administrador', socio: '👁 sócio', funcionario: '👷 funcionário', notafiscal: '🧾 notas fiscais', financeiro: '💰 financeiro', bloqueado: '⛔ bloqueado', 'pin-errado': '⚠️ PIN errado' };
   box.innerHTML = `<h3>🔒 Segurança do acesso</h3>
     ${S.alertaRegras ? `<p class="erro">⚠️ <b>As regras do Firebase não estão protegendo os dados.</b> Em ${horaBR(new Date(S.alertaRegras.em).getTime())} o acesso de ${esc(S.alertaRegras.quem)} conseguiu ler dados de administrador. Publique as regras (Equipe → Ponto e acesso → Copiar regras → Firebase → Firestore → Regras → Publicar) e depois toque em <button class="btn link mini" data-act="segLimparAlerta">já publiquei</button>.</p>` : ''}
     <p><b>Administradores</b> <small>só estes e-mails abrem a área de administração, mesmo que algo falhe nas regras do Firebase</small></p>
@@ -253,8 +267,8 @@ async function montarSocios() {
     toast(`Sócio cadastrado: ${nome}${aviso}`); fm.reset(); fm.querySelector('button').disabled = false; montarSocios();
   };
 }
-async function salvarCfg() { await S.store.set('config', 'app', S.cfg); agendarPortal(); }
-async function salvarFunc(f) { await S.store.set('funcionarios', f.id, f); }
+async function salvarCfg() { const meu = copia(S.cfg); await S.store.setMesclando('config', 'app', lido.cfg, meu); lido.cfg = meu; agendarPortal(); }
+async function salvarFunc(f) { const meu = copia(f); await S.store.setMesclando('funcionarios', f.id, lido.funcs[f.id], meu); lido.funcs[f.id] = meu; }
 async function salvarFrota() { await S.store.set('frota', 'lista', { veiculos: S.frota }); }
 
 const CFG_PADRAO = {
@@ -283,7 +297,9 @@ async function carregarBase() {
   try { S.alertaRegras = await S.store.get('alertas', 'regras'); } catch (e) { S.alertaRegras = null; }
   S.cfg.materiais = S.cfg.materiais || [];
   if (S.cfg.categorias.some((c) => c.id === 'prolabore')) for (const f of S.cfg.despesasFixas || []) if (!f.cat && /\balex\b/i.test(f.desc || '')) f.cat = 'prolabore';
+  lido.cfg = copia(S.cfg);
   S.funcs = await S.store.list('funcionarios');
+  lido.funcs = Object.fromEntries(S.funcs.map((f) => [f.id, copia(f)]));
   S.frota = ((await S.store.get('frota', 'lista')) || {}).veiculos || [];
   S.meses = {}; S.extratoMeses = null;
   await CT.carregarReais(S.store);
@@ -293,7 +309,7 @@ async function carregarBase() {
 
 // ---------- inicialização ----------
 // decide quem entrou. Nunca cai no modo administrador "por padrão": o administrador é confirmado no servidor.
-// devolve 'admin' quando a tela de administração pode abrir; nos outros casos já abriu a tela certa
+// devolve 'admin' (ou o perfil financeiro, S.fin) quando a tela de administração pode abrir; nos outros casos já abriu a tela certa
 async function decidirPerfil() {
   const email = ((S.store.usuario() || {}).email || '').toLowerCase();
   let perfil;
@@ -302,6 +318,11 @@ async function decidirPerfil() {
   if (perfil && perfil.funcId) { S.store.registrarAcesso('funcionario', { funcId: perfil.funcId }); sondarRegras('funcionario ' + perfil.funcId); iniciarFuncionario(perfil); return 'func'; }
   if (ehContaFuncionario()) { telaSemAcessoFunc(); return 'nada'; }
   let pnf = null; try { pnf = await S.store.perfilNF(); } catch (e) { return telaSemConexao(); }
+  if (pnf && pnf.financeiro === true) {
+    const ok = await S.store.confirmarAdmin(); // as regras do Firebase já deixam? (true / false / null sem conexão)
+    if (ok === null) return telaSemConexao();
+    if (ok) { S.fin = true; S.nfPerfil = pnf; S.store.registrarAcesso('financeiro'); return 'admin'; }
+  }
   if (pnf) { S.store.registrarAcesso('notafiscal'); sondarRegras('perfil nota fiscal'); iniciarNF(pnf); return 'nf'; }
   try { await verificarSocio(); } catch (e) { return telaSemConexao(); }
   if (S.store.modo !== 'firebase') return 'admin';
@@ -385,7 +406,7 @@ async function iniciar() {
   try { await carregarBase(); atualizarPortaisAoAbrir(); }
   catch (e) { S.rota = 'ajustes'; $app.innerHTML = moldura(ehPermissao(e) ? telaErroPermissao(e) : `<div class="card erro">Erro ao carregar: ${esc(e.message)}</div>`); return; }
   window.addEventListener('hashchange', rotear);
-  rotear();
+  rotear(); if (S.fin) vigiarPedidosNF();
 }
 
 function telaLogin(erro) {
@@ -406,19 +427,30 @@ function telaLogin(erro) {
     } catch (e) { return telaLogin('E-mail ou senha incorretos.'); }
     try {
       if ((await decidirPerfil()) !== 'admin') return;
-      await carregarBase(); atualizarPortaisAoAbrir(); window.addEventListener('hashchange', rotear); rotear();
+      await carregarBase(); atualizarPortaisAoAbrir(); window.addEventListener('hashchange', rotear); rotear(); if (S.fin) vigiarPedidosNF();
     }
     catch (e) { $app.innerHTML = moldura(`<div class="card erro">Erro ao carregar: ${esc(e.message)}</div>`); }
   };
 }
 
+// ---------- perfil financeiro (S.fin): vê e edita o financeiro; o lançamento do dia só é consulta ----------
+// Os mesmos limites estão nas regras do Firebase (REGRAS_FIRESTORE); aqui é só para a tela não oferecer o que seria recusado.
+const FIN_EDITA = ['nfs', 'pendentes', 'emitidas', 'mes', 'analise', 'equipe', 'demo', 'pagtopdf', 'despesas', 'contas', 'extrato'];
+const FIN_CONSULTA = ['hoje', 'sulgas', 'sulgaspdf', 'convpdf'];
+
 // ---------- roteamento ----------
 async function rotear() {
   document.title = 'Estacionamento Anita';
-  const [, rota = 'hoje', a, b] = (location.hash || '#/hoje').split('/');
+  const [, rota = 'hoje', a, b] = (location.hash || (S.fin ? '#/nfs' : '#/hoje')).split('/');
+  if (S.fin) {
+    if (![...FIN_EDITA, ...FIN_CONSULTA].includes(rota)) { location.hash = '#/nfs'; return; }
+    S.leitura = FIN_CONSULTA.includes(rota); document.body.classList.toggle('leitura', S.leitura);
+  }
   S.rota = rota;
+  esquecerAntigos();
   try {
-    if (rota === 'hoje') await telaDia(a || hojeISO());
+    if (S.fin && ['nfs', 'pendentes', 'emitidas'].includes(rota)) await telaNF();
+    else if (rota === 'hoje') await telaDia(a || hojeISO());
     else if (rota === 'mes') await telaMes(a || mkDe(hojeISO()));
     else if (rota === 'equipe') await telaEquipe(a || mkDe(hojeISO()));
     else if (rota === 'demo') await telaDemo(a, b);
@@ -444,13 +476,16 @@ async function rotear() {
   window.scrollTo(0, 0);
 }
 
+const NAV_FIN = [['nfs', '📑', 'Notas'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Folha'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás']];
 function moldura(corpo, titulo) {
   const r = S.rota;
   const nav = [['hoje', '📝', 'Hoje'], ['mes', '📊', 'Mês'], ['analise', '📈', 'Análise'], ['equipe', '👥', 'Equipe'], ['despesas', '🧾', 'Despesas'], ['sulgas', '🚐', 'Sulgás'], ['nfs', '📑', 'NF'], ['compras', '🛒', 'Compras']];
-  return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}${S.store && S.store.modo === 'firebase' && S.store.usuario() ? `<small class="quem">👤 ${esc(S.store.usuario().email || '')}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span><a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a></span></header>
-  <main>${S.alertaRegras && !S.socio ? '<a class="alerta-regras" href="#/ajustes">⚠️ As regras de segurança do Firebase não estão publicadas: funcionários conseguem ver dados de administrador. Toque para ver como resolver.</a>' : ''}${corpo}</main>
-  <nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias' || r === 'comunicados') && k === 'equipe') || ((r === 'contas' || r === 'extrato') && k === 'despesas') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
+  if (S.fin) nav.splice(0, nav.length, ...NAV_FIN);
+  return `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Estacionamento Anita</b>${titulo ? `<small>${titulo}</small>` : ''}${S.store && S.store.modo === 'firebase' && S.store.usuario() ? `<small class="quem">👤 ${esc(S.store.usuario().email || '')}</small>` : ''}</span></div><span class="topo-dir">${S.leitura ? '<span class="tag-leitura">👁 visualização</span>' : ''}<span id="status" class="status">${S.store.modo === 'local' ? 'modo local' : ''}</span>${S.fin ? '<button class="btn link claro" data-act="sairFunc">Sair</button>' : `<a href="#/ajustes" class="engrenagem ${r === 'ajustes' ? 'ativo' : ''}" aria-label="Ajustes">⚙️</a>`}</span></header>
+  <main>${S.alertaRegras && !S.socio && !S.fin ? '<a class="alerta-regras" href="#/ajustes">⚠️ As regras de segurança do Firebase não estão publicadas: funcionários conseguem ver dados de administrador. Toque para ver como resolver.</a>' : ''}${corpo}</main>
+  ${navHTML(nav, r)}`;
 }
+const navHTML = (nav, r) => `<nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'ferias' || r === 'comunicados') && k === 'equipe') || ((r === 'contas' || r === 'extrato') && k === 'despesas') || ((r === 'pendentes' || r === 'emitidas') && k === 'nfs') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 
 // ---------- TELA: dia ----------
 async function telaDia(iso) {
@@ -459,7 +494,7 @@ async function telaDia(iso) {
   const mk = mkDe(iso), dd = iso.slice(8);
   const M = await mes(mk);
   S.ctxDia = { iso, mk, dd };
-  { const d0 = M.dias[dd]; if (d0 && d0.convSab && d0.convSab.res && d0.convSab.res.regra !== cfgConv().regra && !(S.cfg.convSab || {}).regraRevista) await gravarConvenio(iso, d0.convSab.carros, { arquivo: d0.convSab.arquivo, ignorados: d0.convSab.ignorados }); }
+  if (!S.leitura) { const d0 = M.dias[dd]; if (d0 && d0.convSab && d0.convSab.res && d0.convSab.res.regra !== cfgConv().regra && !(S.cfg.convSab || {}).regraRevista) await gravarConvenio(iso, d0.convSab.carros, { arquivo: d0.convSab.arquivo, ignorados: d0.convSab.ignorados }); }
   const dia = M.dias[dd] || {};
   const nova = C.regraNova(iso, S.cfg);
   const p = C.premioDia(dia, iso, S.cfg);
@@ -1033,7 +1068,12 @@ async function telaEquipe(mk) {
 
   const ficha = (f) => `
     <details class="cad" ${S.fichaAberta === f.id ? 'open' : ''} data-ficha="${f.id}"><summary>${esc(f.nome)} <small>${f.ativo === false ? 'inativo' : `${esc(f.funcao || '')} · ${brl(f.salario)}`}</small></summary>
-      <form class="fFunc" data-id="${f.id}">
+      ${S.fin ? `<form class="fFunc" data-id="${f.id}"><div class="grade2">
+          <label>Salário (R$/mês)<input name="salario" inputmode="decimal" value="${fmtN(f.salario)}"></label>
+          <label>VT por dia (R$)<input name="vtDia" inputmode="decimal" value="${fmtN(f.vtDia)}"></label>
+          <label>Dias de VT por mês<input name="vtDiasPadrao" inputmode="numeric" value="${f.vtDiasPadrao || ''}" placeholder="= dias trabalhados"></label>
+          <label>Chave PIX<input name="pix" value="${esc(f.pix || '')}"></label></div>
+        <button class="btn grande">Salvar</button></form>` : `<form class="fFunc" data-id="${f.id}">
         <div class="grade2">
           <label>Nome<input name="nome" value="${esc(f.nome)}" required></label>
           <label>Função<select name="funcao">${['', 'lavador', 'atendente'].map((o) => `<option ${f.funcao === o ? 'selected' : ''} value="${o}">${o || '—'}</option>`).join('')}</select></label>
@@ -1048,7 +1088,7 @@ async function telaEquipe(mk) {
         </div>
         ${fichaHorario(f)}
         <button class="btn grande">Salvar cadastro</button>
-      </form>
+      </form>`}
       <h4>Lançamentos fixos todo mês</h4>
       ${(f.fixos || []).length ? `<table class="tab desp"><tbody>${f.fixos.map((x, i) => `<tr><td>${x.sinal === '-' ? '−' : '+'} ${esc(x.desc)}</td><td class="r">${x.tipo === 'pct' ? pct(x.valor) + ' do salário' : brl(x.valor)} <button class="x" data-act="delFixo" data-id="${f.id}" data-i="${i}">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="mini">Ex.: + Gratificação de caixa 10% · − Adiantamento R$ 500 · − VT 6%.</p>'}
       <form class="linha fFixo" data-id="${f.id}">
@@ -1058,26 +1098,26 @@ async function telaEquipe(mk) {
         <select name="tipo" style="max-width:5.2rem"><option value="valor">R$</option><option value="pct">% sal.</option></select>
         <button class="btn">+</button>
       </form>
-      ${f.ativo === false ? `<button class="btn link perigo" data-act="excluirFunc" data-id="${f.id}">Excluir funcionário</button>` : ''}
+      ${f.ativo === false && !S.fin ? `<button class="btn link perigo" data-act="excluirFunc" data-id="${f.id}">Excluir funcionário</button>` : ''}
     </details>`;
 
   const corpo = `
-  <a class="btn link" href="#/escala">📅 Escala 5x2 e sábados</a>
+  ${S.fin ? '' : `<a class="btn link" href="#/escala">📅 Escala 5x2 e sábados</a>
   <a class="btn link" href="#/ferias">🏖️ Férias</a>
   <a class="btn link" href="#/comunicados">📢 Comunicados para a equipe</a>
   <a class="btn link" href="#/compras">🛒 Lista de compras</a>
   <a class="btn link" href="#/caixa">📒 Livro do caixa</a>
   <a class="btn link" href="#/ponto">🕒 Ponto e acesso da equipe</a>
-  <a class="btn link" href="#/cct">⚖️ Comparativo hoje × regra nova (CCT)</a>
+  <a class="btn link" href="#/cct">⚖️ Comparativo hoje × regra nova (CCT)</a>`}
   <div class="navdata"><a class="btn ic" href="#/equipe/${somaMes(mk, -1)}">‹</a><b class="titmes">${nomeMes(mk)}</b><a class="btn ic" href="#/equipe/${somaMes(mk, 1)}">›</a></div>
   ${folha}
   <section class="card">
-    <h3>Cadastro de funcionários</h3>
-    <p class="mini">Salário, VT, telefone, PIX e lançamentos fixos (que entram todo mês na folha). Extras e descontos de um mês só são lançados na folha, acima.</p>
+    <h3>${S.fin ? 'Salário, VT e PIX de cada um' : 'Cadastro de funcionários'}</h3>
+    <p class="mini">${S.fin ? 'Salário, VT, PIX' : 'Salário, VT, telefone, PIX'} e lançamentos fixos (que entram todo mês na folha). Extras e descontos de um mês só são lançados na folha, acima.</p>
     ${[...S.funcs].sort((a, b) => (b.ativo !== false) - (a.ativo !== false) || a.nome.localeCompare(b.nome)).map(ficha).join('')}
-    <form class="linha" id="fNovoFunc"><input name="nome" placeholder="Novo funcionário" required><button class="btn">+ Adicionar</button></form>
+    ${S.fin ? '' : '<form class="linha" id="fNovoFunc"><input name="nome" placeholder="Novo funcionário" required><button class="btn">+ Adicionar</button></form>'}
   </section>`;
-  $app.innerHTML = moldura(corpo, 'Equipe e folha');
+  $app.innerHTML = moldura(corpo, S.fin ? 'Folha de pagamento' : 'Equipe e folha');
   S.ctxEquipe = mk;
 
   document.querySelectorAll('details[data-ficha]').forEach((d) => d.addEventListener('toggle', () => { if (d.open) S.fichaAberta = d.dataset.ficha; else if (S.fichaAberta === d.dataset.ficha) S.fichaAberta = null; }));
@@ -1089,7 +1129,8 @@ async function telaEquipe(mk) {
   });
   document.querySelectorAll('.fFunc').forEach((fm) => fm.onsubmit = async (ev) => {
     ev.preventDefault(); const fd = new FormData(fm); const f = S.funcs.find((x) => x.id === fm.dataset.id);
-    Object.assign(f, { nome: fd.get('nome').trim(), funcao: fd.get('funcao'), salario: num(fd.get('salario')), vtDia: num(fd.get('vtDia')), vtDiasPadrao: num(fd.get('vtDiasPadrao')) || null,
+    if (S.fin) Object.assign(f, { salario: num(fd.get('salario')), vtDia: num(fd.get('vtDia')), vtDiasPadrao: num(fd.get('vtDiasPadrao')) || null, pix: fd.get('pix').trim() });
+    else Object.assign(f, { nome: fd.get('nome').trim(), funcao: fd.get('funcao'), salario: num(fd.get('salario')), vtDia: num(fd.get('vtDia')), vtDiasPadrao: num(fd.get('vtDiasPadrao')) || null,
       telefone: fd.get('telefone').trim(), pix: fd.get('pix').trim(), admissao: fd.get('admissao') || null, desligamento: fd.get('desligamento') || null, ativo: !!fd.get('ativo'),
       horario: lerFichaHorario(fd) });
     agendarPortal();
@@ -1100,7 +1141,7 @@ async function telaEquipe(mk) {
     (f.fixos = f.fixos || []).push({ desc: fd.get('desc').trim(), sinal: fd.get('sinal'), tipo: fd.get('tipo'), valor: num(fd.get('valor')) });
     S.fichaAberta = f.id; await salvarFunc(f); toast('Lançamento fixo salvo'); telaEquipe(mk);
   });
-  document.getElementById('fNovoFunc').onsubmit = async (ev) => {
+  const nf = document.getElementById('fNovoFunc'); if (nf) nf.onsubmit = async (ev) => {
     ev.preventDefault(); const nome = new FormData(ev.target).get('nome').trim();
     let id = slug(nome) || 'func'; while (S.funcs.find((f) => f.id === id)) id += '2';
     const base = S.funcs.find((x) => x.ativo !== false) || {};
@@ -1206,14 +1247,48 @@ service cloud.firestore {
           && request.resource.data.enviada.fid == acesso().funcId
           && request.resource.data.enviada.em == request.time);
     }
-    // contas a pagar: o perfil "Nota fiscal" com esse acesso vê, lança e paga; as sigilosas (salários etc.) ficam só com administradores e sócios
+    // contas a pagar: o perfil "Nota fiscal" com esse acesso vê, lança e paga; as sigilosas (salários etc.) ficam com administradores, sócios e o perfil financeiro
     function perfilContas() {
       return perfilNF() && get(/databases/$(database)/documents/perfisNF/$(request.auth.token.email)).data.get('contas', false) == true;
+    }
+    // financeiro completo: vê tudo do dinheiro e edita, menos o lançamento do dia (meses.dias), os acessos e os ajustes
+    function perfilFin() {
+      return perfilNF() && get(/databases/$(database)/documents/perfisNF/$(request.auth.token.email)).data.get('financeiro', false) == true;
+    }
+    function camposMesFin() {
+      return ['despesas', 'despesasLegado', 'semAuto', 'folha', 'folhaApp', 'pagamentoPdf'];
+    }
+    match /meses/{mk} {
+      allow read: if perfilFin();
+      allow create: if perfilFin() && request.resource.data.keys().hasOnly(camposMesFin().concat(['dias']))
+        && request.resource.data.get('dias', {}).size() == 0;
+      allow update: if perfilFin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(camposMesFin());
+    }
+    match /funcionarios/{fid} {
+      allow read: if perfilFin();
+      allow update: if perfilFin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['salario', 'vtDia', 'vtDiasPadrao', 'pix', 'fixos']);
+    }
+    match /config/app {
+      allow read: if perfilFin();
+      allow update: if perfilFin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fornecedores', 'categorias', 'materiais']);
+    }
+    match /valoresReais/{mk} {
+      allow read, create, update: if perfilFin();
+    }
+    match /extrato/{mk} {
+      allow read: if perfilFin();
+    }
+    match /sulgas/{id} {
+      allow read: if perfilFin();
+    }
+    match /frota/{id} {
+      allow read: if perfilFin();
     }
     function contaLiberada(d) {
       return d.tipo == 'pagar' && d.sigilosa == false;
     }
     match /contas/{id} {
+      allow read, create, update: if perfilFin();
       allow read: if perfilContas() && contaLiberada(resource.data);
       allow create: if perfilContas() && contaLiberada(request.resource.data) && !('origem' in request.resource.data) && !('mesLancado' in request.resource.data);
       allow update: if perfilContas() && contaLiberada(resource.data) && contaLiberada(request.resource.data)
@@ -1436,7 +1511,7 @@ async function definirExtra(fid, dia, min) {
 }
 let timerPortal = null;
 // ao abrir o app geral, o administrador atualiza o app dos funcionários (serviços, escala, comunicados…)
-function atualizarPortaisAoAbrir() { if (!S.leitura) setTimeout(() => publicarPortais(true).catch(() => {}), 4000); }
+function atualizarPortaisAoAbrir() { if (!S.leitura && !S.fin) setTimeout(() => publicarPortais(true).catch(() => {}), 4000); }
 function agendarPortal() { if (!S.acessos || !S.acessos.length) return; clearTimeout(timerPortal); timerPortal = setTimeout(() => publicarPortais(true).catch(() => {}), 4000); }
 
 // ----- tela do administrador: #/ponto/AAAA-MM -----
@@ -2025,23 +2100,28 @@ async function nfEnviarCliente(id) {
 // --- perfil "Nota fiscal" (terceirizada) ---
 async function iniciarNF(perfilNF) {
   S.modoNF = true; S.nfPerfil = perfilNF;
-  if (perfilNF.contas === true) S.cfg = { categorias: [...CATEGORIAS_PADRAO(), ...CATS_FOLHA.filter((c) => !CATEGORIAS_PADRAO().some((x) => x.id === c.id))] }; // não lê a configuração do app document.title = 'Notas fiscais · Anita';
+  if (perfilNF.contas === true) S.cfg = { categorias: [...CATEGORIAS_PADRAO(), ...CATS_FOLHA.filter((c) => !CATEGORIAS_PADRAO().some((x) => x.id === c.id))] }; // não lê a configuração do app
+  document.title = 'Notas fiscais · Anita';
   window.addEventListener('hashchange', () => telaNF());
   await telaNF();
-  vigiarNF('anita.nfVistosNF', (n) => n.status === 'pendente', () => { if (location.hash.split('/')[1] !== 'contas') telaNF(); }, (k) => (k === 1 ? 'Nova solicitação de nota fiscal' : `${k} novas solicitações de nota fiscal`), 'Abra o app do Anita para emitir.');
+  vigiarPedidosNF();
+}
+function vigiarPedidosNF() {
+  const naTela = () => (S.fin ? ['nfs', 'pendentes', 'emitidas'].includes(S.rota) : location.hash.split('/')[1] !== 'contas');
+  vigiarNF('anita.nfVistosNF', (n) => n.status === 'pendente', () => { if (naTela()) telaNF(); }, (k) => (k === 1 ? 'Nova solicitação de nota fiscal' : `${k} novas solicitações de nota fiscal`), 'Abra o app do Anita para emitir.');
 }
 // topo e abas do perfil "Nota fiscal" quando ele também tem Contas a pagar
-const abasNF = (ativa) => S.nfPerfil.contas !== true ? '' : `<div class="linha abas-desp">${[['pendentes', 'Notas fiscais'], ['contas', 'Contas a pagar']].map(([k, t]) => `<a class="btn ${k === ativa ? 'sel' : ''}" href="#/${k}">${t}</a>`).join('')}</div>`;
+const abasNF = (ativa) => S.fin || S.nfPerfil.contas !== true ? '' : `<div class="linha abas-desp">${[['pendentes', 'Notas fiscais'], ['contas', 'Contas a pagar']].map(([k, t]) => `<a class="btn ${k === ativa ? 'sel' : ''}" href="#/${k}">${t}</a>`).join('')}</div>`;
 const molduraNF = (corpo) => `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Contas a pagar</b><small>Anita Parking · ${esc(S.nfPerfil.nome || '')}</small></span></div></header><main class="func-app">${abasNF('contas')}${corpo}</main>`;
 async function telaNF() {
-  if (S.nfPerfil.contas === true && location.hash.split('/')[1] === 'contas') {
+  if (!S.fin && S.nfPerfil.contas === true && location.hash.split('/')[1] === 'contas') {
     try { await CT.telaContas(); } catch (e) { $app.innerHTML = molduraNF(`<section class="card"><p class="erro">${ehPermissao(e) ? 'As contas a pagar ainda não foram liberadas para você. Avise o Alexandre.' : esc(e.message)}</p></section>`); }
     return;
   }
   let nfs = [], erro = '';
   try { nfs = await S.store.list('nfs'); } catch (e) { erro = ehPermissao(e) ? 'Seu acesso ainda não foi liberado. Avise o Alexandre.' : e.message; }
   S.nfCache = nfs;
-  const aba = (location.hash.split('/')[1]) || 'pendentes';
+  const aba = location.hash.split('/')[1] === 'emitidas' ? 'emitidas' : 'pendentes';
   const pend = nfs.filter((n) => n.status === 'pendente').sort((a, b) => msDe(a.criado) - msDe(b.criado));
   const feitas = nfs.filter((n) => n.status === 'emitida' || n.status === 'enviada').sort((a, b) => msDe((b.nf || {}).em) - msDe((a.nf || {}).em)).slice(0, 60);
   try { localStorage.setItem('anita.nfVistosNF', JSON.stringify(pend.map((n) => n.id))); } catch (e) { /* sem armazenamento */ }
@@ -2073,7 +2153,7 @@ async function telaNF() {
     ${blocoComs}
     <section class="card mini">${botaoAvisos()}<p class="mini">Com o app aberto (ou instalado na tela inicial e com os avisos ativados), você recebe um aviso a cada nova solicitação.</p>
       <details class="senha"><summary>Trocar minha senha</summary><form id="fSenha" class="linha"><input type="password" name="senha" minlength="6" required autocomplete="new-password" placeholder="nova senha (6+)"><button class="btn">Trocar</button></form></details></section>
-  </main>`;
+  </main>${S.fin ? navHTML(NAV_FIN, 'nfs') : ''}`;
   S.nfAviso = '';
   ligarEmitir(() => telaNF(), 'nf');
   const fs = document.getElementById('fSenha');
@@ -2139,7 +2219,7 @@ async function telaNFAdmin(mkSel) {
     <p class="mini">Quem está marcado vê o espaço "Notas fiscais" no app do ponto: faz pedidos, recebe as notas prontas e envia ao cliente.</p>
   </section>
   <section class="card"><h3>Perfil "Nota fiscal" (quem emite)</h3>
-    ${perfis.length ? perfis.map((p) => `<div class="item-folha"><span class="fixo-desc"><b>${esc(p.nome || p.id)}</b> · ${esc(p.id)}${p.whats ? ' · WhatsApp ' + esc(p.whats) : ''}<br><label class="chk mini"><input type="checkbox" data-act="nfContas" data-email="${esc(p.id)}" ${p.contas === true ? 'checked' : ''}> Também vê, lança e paga as Contas a pagar</label></span><button class="btn link mini perigo" data-act="nfRemoverPerfil" data-email="${esc(p.id)}">remover</button></div>`).join('') : '<p class="mini">Nenhum perfil cadastrado ainda.</p>'}
+    ${perfis.length ? perfis.map((p) => `<div class="item-folha"><span class="fixo-desc"><b>${esc(p.nome || p.id)}</b> · ${esc(p.id)}${p.whats ? ' · WhatsApp ' + esc(p.whats) : ''}<br><label class="chk mini"><input type="checkbox" data-act="nfContas" data-email="${esc(p.id)}" ${p.contas === true ? 'checked' : ''}> Também vê, lança e paga as Contas a pagar</label><br><label class="chk mini"><input type="checkbox" data-act="nfFinanceiro" data-email="${esc(p.id)}" ${p.financeiro === true ? 'checked' : ''}> Financeiro completo: salários, despesas, contas, extrato e resultado (o lançamento do dia só consulta)</label></span><button class="btn link mini perigo" data-act="nfRemoverPerfil" data-email="${esc(p.id)}">remover</button></div>`).join('') : '<p class="mini">Nenhum perfil cadastrado ainda.</p>'}
     <form id="fPerfilNF" class="grade-folha">
       <label>Nome<input name="nome" required placeholder="ex.: Escritório Contábil"></label>
       <label>E-mail de acesso<input name="email" type="email" required autocomplete="off"></label>
@@ -2147,7 +2227,7 @@ async function telaNFAdmin(mkSel) {
       <label>WhatsApp para avisos<input name="whats" inputmode="tel" placeholder="(51) 9…"></label>
       <button class="btn">Criar perfil</button>
     </form>
-    <p class="mini">Esse perfil entra no mesmo endereço do app e só vê as notas fiscais: as que precisa emitir e as já emitidas. Com <b>Contas a pagar</b> marcado, vê também as contas, menos as marcadas “só administradores”. Não vê salários, resultado nem ajustes.</p>
+    <p class="mini">Esse perfil entra no mesmo endereço do app e só vê as notas fiscais: as que precisa emitir e as já emitidas. Com <b>Contas a pagar</b> marcado, vê também as contas, menos as marcadas como reservadas (salários). Com <b>Financeiro completo</b>, vê e edita salários, despesas, contas e valores reais, e vê o extrato e o resultado; não lança o dia, não mexe em acessos nem em ajustes.</p>
   </section>`;
   $app.innerHTML = moldura(corpo, 'Notas fiscais');
   S.nfAviso = '';
@@ -2172,7 +2252,7 @@ async function telaNFAdmin(mkSel) {
     try { await S.store.criarAcesso(email, senha); }
     catch (e) { if (/email-already-in-use/.test(e.code || e.message)) aviso = ' (esse e-mail já tinha conta: entra com a senha que já usa)'; else { fp.querySelector('button').disabled = false; return toast('Não consegui criar: ' + e.message, true); } }
     const ja = await S.store.get('perfisNF', email);
-    await S.store.set('perfisNF', email, { ...(ja && ja.contas === true ? { contas: true } : {}), nome: String(fd.get('nome')).trim(), email, whats: String(fd.get('whats') || '').trim(), criado: new Date().toISOString() });
+    await S.store.set('perfisNF', email, { ...(ja && ja.contas === true ? { contas: true } : {}), ...(ja && ja.financeiro === true ? { financeiro: true } : {}), nome: String(fd.get('nome')).trim(), email, whats: String(fd.get('whats') || '').trim(), criado: new Date().toISOString() });
     agendarPortal(); toast('Perfil criado' + aviso); telaNFAdmin(mk);
   };
 }
@@ -2776,7 +2856,7 @@ async function telaDemo(mk, id) {
 // ---------- TELA: análise ----------
 async function carregarTodosMeses() {
   if (S.todosCarregados) return;
-  for (const m of await S.store.list('meses')) { const { id, ...r } = m; if (!S.meses[id]) { S.meses[id] = { dias: {}, ...r }; if (migrarDespesasPlanilha(id, S.meses[id])) salvarMes(id); } }
+  for (const m of await S.store.list('meses')) { const { id, ...r } = m; if (!S.meses[id]) { guardarMes(id, r); if (migrarDespesasPlanilha(id, S.meses[id])) salvarMes(id); } }
   S.todosCarregados = true;
 }
 const pctVar = (a, b) => (b ? Math.round(((a - b) / Math.abs(b)) * 100) : null);
@@ -3520,12 +3600,13 @@ $app.addEventListener('click', async (ev) => {
     case 'nfCancelar': { const n = S.nfCache.find((x) => x.id === el.dataset.id); if (n && confirm(`Cancelar o pedido de nota de ${n.cliente}?`)) { const { id, ...r } = n; await S.store.set('nfs', id, { ...r, status: 'cancelada' }); toast('Pedido cancelado'); rotear(); } break; }
     case 'nfExcluir': { const n = S.nfCache.find((x) => x.id === el.dataset.id); if (!n || !confirm(`Excluir de vez a nota de ${n.cliente}? Os arquivos também serão apagados.`)) break; for (const q of ['anexo', 'nf']) for (let i = 0; i < ((n[q] || {}).partes || 0); i++) await S.store.del('nfsArq', `${n.id}_${q}_${i}`); await S.store.del('nfs', n.id); toast('Nota excluída'); rotear(); break; }
     case 'nfContas': { const p = await S.store.get('perfisNF', el.dataset.email); if (!p) break; await S.store.set('perfisNF', el.dataset.email, { ...p, contas: el.checked }); toast(el.checked ? 'Contas a pagar liberadas (vale no próximo acesso)' : 'Contas a pagar retiradas'); break; }
+    case 'nfFinanceiro': { const p = await S.store.get('perfisNF', el.dataset.email); if (!p) break; await S.store.set('perfisNF', el.dataset.email, { ...p, financeiro: el.checked }); toast(el.checked ? 'Financeiro liberado' : 'Financeiro retirado'); break; }
     case 'nfRemoverPerfil': if (confirm('Remover este perfil de nota fiscal? Ele deixa de ver as notas.')) { await S.store.del('perfisNF', el.dataset.email); toast('Perfil removido'); rotear(); } break;
     case 'comIr': ev.preventDefault(); (document.getElementById('comunicados-novos') || document.getElementById('comunicados')).scrollIntoView({ behavior: 'smooth' }); break;
     case 'comAbrirFunc': { await abrirComunicado(el.dataset.id, Number(el.dataset.partes), el.dataset.arq, el);
       try {
         const av = new Set(JSON.parse(localStorage.getItem('anita.comAvisados') || '[]'));
-        const quemLe = S.modoNF ? 'nf:' + String((S.store.user && S.store.user.email) || S.nfPerfil.email || '').toLowerCase() : S.perfil && S.perfil.funcId;
+        const quemLe = S.modoNF || S.fin ? 'nf:' + String((S.store.user && S.store.user.email) || S.nfPerfil.email || '').toLowerCase() : S.perfil && S.perfil.funcId;
         if (!av.has(el.dataset.id) && quemLe && quemLe !== 'nf:') { await S.store.marcarLido(el.dataset.id, quemLe); av.add(el.dataset.id); localStorage.setItem('anita.comAvisados', JSON.stringify([...av])); }
       } catch (e) { /* confirmação de leitura fica para a próxima abertura */ } el.classList.remove('novo'); const em = el.querySelector('em'); if (em) em.parentNode.innerHTML = em.parentNode.innerHTML.replace(' · <em>novo</em>', ''); const b = document.querySelector('.com-ic em'); if (b) { const n = Number(b.textContent) - 1; if (n > 0) b.textContent = n; else b.remove(); } break; }
     case 'comAbrir': { const c = await S.store.get('comunicados', el.dataset.id); if (c) await abrirComunicado(el.dataset.id, c.partes, c.nomeArq, el); break; }
@@ -3664,7 +3745,7 @@ $app.addEventListener('click', async (ev) => {
       try {
         await gravarMes(mk);
         const doServidor = await S.store.get('meses', mk); // confere o que ficou gravado
-        if (doServidor) { S.meses[mk] = doServidor; if (!S.meses[mk].dias) S.meses[mk].dias = {}; }
+        if (doServidor && !S.pendente[mk]) guardarMes(mk, doServidor);
         toast(`Dia ${dataBR(ctx.iso).slice(0, 5)} salvo ✓`);
         if (navigator.vibrate) navigator.vibrate(30);
         telaDia(ctx.iso);
