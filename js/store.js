@@ -118,6 +118,11 @@ class FirebaseStore {
     const fs = this.fs;
     return this._('ler', 'comunicados', async () => { const q = await fs.getDocs(fs.query(fs.collection(this.db, 'comunicados'), fs.where('publicado', '==', true))); return q.docs.map((d) => ({ id: d.id, ...d.data() })); });
   }
+  // o que o perfil "Nota fiscal" com Contas a pagar pode ler (o mesmo filtro que as regras exigem)
+  async contasLiberadas() {
+    const fs = this.fs;
+    return this._('ler', 'contas', async () => { const q = await fs.getDocs(fs.query(fs.collection(this.db, 'contas'), fs.where('tipo', '==', 'pagar'), fs.where('sigilosa', '==', false))); return q.docs.map((d) => ({ id: d.id, ...d.data() })); });
+  }
   async perfilNF() { return this.user && this.user.email ? this.lerPerfil('perfisNF', this.user.email.toLowerCase()) : null; }
   async marcarLido(com, fid) {
     const fs = this.fs;

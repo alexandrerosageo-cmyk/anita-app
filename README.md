@@ -106,4 +106,4 @@ sw.js                 funcionamento offline
 firestore.rules       quem pode acessar os dados
 ```
 
-Dados no Firestore: `config/app`, `funcionarios/{id}`, `frota/lista`, `meses/{AAAA-MM}` (um documento por mês com dias, despesas e folha), `valoresReais/{AAAA-MM}` (valor real de cada rubrica; a estimativa fica em `meses`), `contas/{id}` e `extrato/{AAAA-MM}`.
+Dados no Firestore: `config/app`, `funcionarios/{id}`, `frota/lista`, `meses/{AAAA-MM}` (um documento por mês com dias, despesas e folha), `valoresReais/{AAAA-MM}` (valor real de cada rubrica; a estimativa fica em `meses`), `contas/{id}` e `extrato/{AAAA-MM}`. O perfil "Nota fiscal" com `contas: true` (`perfisNF/{e-mail}`) vê, lança e paga as contas que não são sigilosas; o app do administrador leva esses pagamentos para as despesas quando abre.
