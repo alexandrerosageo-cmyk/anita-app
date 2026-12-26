@@ -22,6 +22,18 @@ class LocalStore {
   async set(col, id, data) { localStorage.setItem(`${LS_PREFIX}${col}/${id}`, JSON.stringify(limpa(data))); }
   async setMesclando(col, id, base, data) { const atual = await this.get(col, id); await this.set(col, id, atual ? mesclar(base, limpa(data), atual) : data); }
   async del(col, id) { localStorage.removeItem(`${LS_PREFIX}${col}/${id}`); }
+  // consulta com filtros [[campo, op, valor]] (op: ==, >=, >, <=, <, in), ordem [campo, 'desc'|'asc'] e limite
+  async consulta(col, conds = [], ordem = null, lim = null) {
+    const val = (d, c) => c.split('.').reduce((o, k) => (o == null ? o : o[k]), d);
+    const norm = (v) => (v instanceof Date ? v.getTime() : v && typeof v === 'object' && v.seconds != null ? v.seconds * 1000 : v);
+    let l = (await this.list(col)).filter((d) => conds.every(([c, op, v]) => {
+      const a = norm(val(d, c)), b = Array.isArray(v) ? v : norm(v);
+      if (a === undefined || a === null) return false;
+      return op === '==' ? a === b : op === '>=' ? a >= b : op === '>' ? a > b : op === '<=' ? a <= b : op === '<' ? a < b : op === 'in' ? b.includes(a) : false;
+    }));
+    if (ordem) l.sort((x, y) => { const a = norm(val(x, ordem[0])), b = norm(val(y, ordem[0])); return (a > b ? 1 : a < b ? -1 : 0) * (ordem[1] === 'desc' ? -1 : 1); });
+    return lim ? l.slice(0, lim) : l;
+  }
   async list(col) {
     const out = [];
     for (let i = 0; i < localStorage.length; i++) {
@@ -117,6 +129,17 @@ class FirebaseStore {
   }
   async del(col, id) { return this._('apagar', `${col}/${id}`, () => this.fs.deleteDoc(this.fs.doc(this.db, col, id))); }
   async list(col) { return this._('ler', col, async () => { const q = await this.fs.getDocs(this.fs.collection(this.db, col)); return q.docs.map((d) => ({ id: d.id, ...d.data() })); }); }
+  // consulta filtrada no servidor: lê só o que interessa (economiza leituras do plano gratuito)
+  async consulta(col, conds = [], ordem = null, lim = null) {
+    const fs = this.fs;
+    return this._('ler', col, async () => {
+      const partes = conds.map(([c, op, v]) => fs.where(c, op, v));
+      if (ordem) partes.push(fs.orderBy(ordem[0], ordem[1] || 'asc'));
+      if (lim) partes.push(fs.limit(lim));
+      const q = await fs.getDocs(fs.query(fs.collection(this.db, col), ...partes));
+      return q.docs.map((d) => ({ id: d.id, ...d.data() }));
+    });
+  }
   // ---- ponto: ponto/{func}/marcas/{id}; o horário vem do servidor (as regras conferem) ----
   async addPonto(fid, data, ts) {
     const fs = this.fs;

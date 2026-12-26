@@ -1,5 +1,5 @@
 // Regras do Firestore. Troque SEU_EMAIL_AQUI pelo e-mail do administrador (o app mostra
-// esta mesma regra já preenchida em Equipe → Ponto e acesso da equipe).
+// esta mesma regra já preenchida em Equipe → Ponto e acesso da equipe → Copiar regras).
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {

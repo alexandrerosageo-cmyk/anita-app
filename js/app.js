@@ -11,7 +11,7 @@ import { EMAIL_BACKUP } from './firebase-config.js';
 import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.49.0';
+const VERSAO = '2.49.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -230,7 +230,7 @@ async function montarSeguranca() {
   const box = document.getElementById('cardSeguranca'); if (!box) return;
   const eu = ((S.store.usuario() || {}).email || '').toLowerCase();
   const admins = (S.cfg.admins || []).map((x) => String(x).toLowerCase());
-  const log = (await S.store.list('logAcessos').catch(() => [])).sort((a, b) => msDe(b.em) - msDe(a.em)).slice(0, 40);
+  const log = (await S.store.consulta('logAcessos', [], ['em', 'desc'], 40).catch(() => [])).sort((a, b) => msDe(b.em) - msDe(a.em));
   const aparelho = (ua) => /iphone|ipad/i.test(ua) ? 'iPhone' : /android/i.test(ua) ? ((ua.match(/;\s*([^;)]+)\)\s*AppleWebKit/) || [])[1] || 'Android') : /windows/i.test(ua) ? 'Windows' : /mac os/i.test(ua) ? 'Mac' : 'outro';
   const papelTxt = { admin: '🔑 administrador', socio: '👁 sócio', funcionario: '👷 funcionário', notafiscal: '🧾 notas fiscais', financeiro: '💰 financeiro', bloqueado: '⛔ bloqueado', 'pin-errado': '⚠️ PIN errado' };
   box.innerHTML = `<h3>🔒 Segurança do acesso</h3>
@@ -1620,6 +1620,7 @@ async function iniciarFuncionario(perfil) {
   S.modoFunc = true; S.perfil = perfil;
   document.title = 'Meu ponto · Anita';
   await telaFuncionario();
+  if (perfil.nf) S.nfVigiaStatus = 'emitida';
   if (perfil.nf) vigiarNF('anita.nfVistosFunc', (n) => n.status === 'emitida', () => telaFuncionario(), (k) => (k === 1 ? 'Nota fiscal pronta' : `${k} notas fiscais prontas`), 'Abra o app do Anita para enviar ao cliente.');
 }
 function tabPagto(pg) {
@@ -1638,12 +1639,12 @@ async function telaFuncionario(msg) {
   try { marcas = await S.store.listPonto(pf.funcId, hoje, hoje); } catch (e) { erro = ehPermissao(e) ? 'Seu acesso ainda não foi liberado. Avise o Alexandre.' : e.message; }
   try { portal = await S.store.get('portal', pf.funcId); } catch (e) { /* ainda não publicado */ }
   let nfs = [];
-  if (pf.nf) { try { nfs = await S.store.list('nfs'); } catch (e) { /* acesso às notas ainda não liberado */ } }
+  if (pf.nf) { try { const [ab, rec] = await Promise.all([S.store.consulta('nfs', [['status', 'in', ['pendente', 'emitida']]]), S.store.consulta('nfs', [['criado', '>=', diasAtras(45)]])]); nfs = juntarPorId(ab, rec); } catch (e) { /* acesso às notas ainda não liberado */ } }
   S.nfCache = nfs;
   let cxNotas = [];
-  if (pf.caixa) { try { cxNotas = await S.store.list('caixaNotas'); } catch (e) { /* acesso ao livro ainda não liberado */ } }
+  if (pf.caixa) { try { cxNotas = await S.store.consulta('caixaNotas', [['dia', '>=', E.addDias(hojeISO(), -5)]]); } catch (e) { /* acesso ao livro ainda não liberado */ } }
   let compras = [];
-  if (pf.compras) { try { compras = await S.store.list('compras'); } catch (e) { /* acesso à lista ainda não liberado */ } }
+  if (pf.compras) { try { const [ab, minhas, ent] = await Promise.all([S.store.consulta('compras', [['status', '==', 'pedido']]), S.store.consulta('compras', [['solicitante', '==', pf.funcId]]), S.store.consulta('compras', [['entregue.em', '>=', E.addDias(hojeISO(), -30)]])]); compras = juntarPorId(ab, minhas, ent); } catch (e) { /* acesso à lista ainda não liberado */ } }
   const nfProntas = nfs.filter((n) => n.status === 'emitida').length;
   try { if (pf.nf) localStorage.setItem('anita.nfVistosFunc', JSON.stringify(nfs.filter((n) => n.status === 'emitida').map((n) => n.id))); } catch (e) { /* sem armazenamento */ }
   const pagamentos = ((portal && portal.pagamentos) || []).slice().sort((a, b) => (a.diaPg < b.diaPg ? 1 : -1));
@@ -1904,6 +1905,8 @@ const NF_ST = {
   enviada: ['✅', 'Enviada ao cliente', 'st-env'],
   cancelada: ['✖️', 'Cancelada', 'st-canc'],
 };
+const juntarPorId = (...listas) => { const m = new Map(); for (const l of listas) for (const d of l || []) m.set(d.id, d); return [...m.values()]; };
+const diasAtras = (n) => new Date(Date.now() - n * 864e5);
 const msDe = (x) => (typeof x === 'number' ? x : x && x.toMillis ? x.toMillis() : x && x.seconds ? x.seconds * 1000 : 0);
 const horaBR = (x) => { const ms = msDe(x); return ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às') : ''; };
 const waNum = (t) => { let d = String(t || '').replace(/\D/g, ''); if (d.length === 10 || d.length === 11) d = '55' + d; return d; };
@@ -1970,7 +1973,7 @@ function vigiarNF(chave, filtro, aoMudar, titulo, corpo) {
   if (S.nfVigia) return;
   const ver = async () => {
     if (document.visibilityState === 'hidden' && !('Notification' in window && Notification.permission === 'granted')) return;
-    let lista; try { lista = await S.store.list('nfs'); } catch (e) { return; }
+    let lista; try { lista = await S.store.consulta('nfs', [['status', '==', S.nfVigiaStatus || 'pendente']]); } catch (e) { return; }
     const ids = lista.filter(filtro).map((n) => n.id);
     let vistos; try { vistos = new Set(JSON.parse(localStorage.getItem(chave) || '[]')); } catch (e) { vistos = new Set(); }
     const novos = ids.filter((i) => !vistos.has(i));
@@ -2108,7 +2111,7 @@ async function iniciarNF(perfilNF) {
 }
 function vigiarPedidosNF() {
   const naTela = () => (S.fin ? ['nfs', 'pendentes', 'emitidas'].includes(S.rota) : location.hash.split('/')[1] !== 'contas');
-  vigiarNF('anita.nfVistosNF', (n) => n.status === 'pendente', () => { if (naTela()) telaNF(); }, (k) => (k === 1 ? 'Nova solicitação de nota fiscal' : `${k} novas solicitações de nota fiscal`), 'Abra o app do Anita para emitir.');
+  S.nfVigiaStatus = 'pendente'; vigiarNF('anita.nfVistosNF', (n) => n.status === 'pendente', () => { if (naTela()) telaNF(); }, (k) => (k === 1 ? 'Nova solicitação de nota fiscal' : `${k} novas solicitações de nota fiscal`), 'Abra o app do Anita para emitir.');
 }
 // topo e abas do perfil "Nota fiscal" quando ele também tem Contas a pagar
 const abasNF = (ativa) => S.fin || S.nfPerfil.contas !== true ? '' : `<div class="linha abas-desp">${[['pendentes', 'Notas fiscais'], ['contas', 'Contas a pagar']].map(([k, t]) => `<a class="btn ${k === ativa ? 'sel' : ''}" href="#/${k}">${t}</a>`).join('')}</div>`;
@@ -2119,7 +2122,7 @@ async function telaNF() {
     return;
   }
   let nfs = [], erro = '';
-  try { nfs = await S.store.list('nfs'); } catch (e) { erro = ehPermissao(e) ? 'Seu acesso ainda não foi liberado. Avise o Alexandre.' : e.message; }
+  try { const [ab, rec] = await Promise.all([S.store.consulta('nfs', [['status', '==', 'pendente']]), S.store.consulta('nfs', [['criado', '>=', diasAtras(120)]])]); nfs = juntarPorId(ab, rec); } catch (e) { erro = ehPermissao(e) ? 'Seu acesso ainda não foi liberado. Avise o Alexandre.' : e.message; }
   S.nfCache = nfs;
   const aba = location.hash.split('/')[1] === 'emitidas' ? 'emitidas' : 'pendentes';
   const pend = nfs.filter((n) => n.status === 'pendente').sort((a, b) => msDe(a.criado) - msDe(b.criado));
@@ -2181,7 +2184,8 @@ function ligarEmitir(depois, quem) {
 // --- painel do administrador (#/nfs) ---
 async function telaNFAdmin(mkSel) {
   const mk = mkSel || mkDe(hojeISO());
-  const nfs = await S.store.list('nfs').catch(() => []);
+  const [nfsMes, nfsAb] = await Promise.all([S.store.consulta('nfs', [['data', '>=', `${mk}-01`], ['data', '<=', `${mk}-31`]]).catch(() => []), S.store.consulta('nfs', [['status', 'in', ['pendente', 'emitida']]]).catch(() => [])]);
+  const nfs = juntarPorId(nfsMes, nfsAb);
   S.nfCache = nfs;
   const perfis = await S.store.list('perfisNF').catch(() => []);
   if (!S.acessos) S.acessos = await S.store.list('equipeAcesso').catch(() => []);
@@ -2372,7 +2376,8 @@ function guardarTelaCompras() {
   const d = document.querySelector('.cp-data'); if (d) S.cpTela._data = d.value;
 }
 async function telaComprasAdmin() {
-  const compras = await S.store.list('compras').catch(() => []);
+  const [cpAb, cpEnt] = await Promise.all([S.store.consulta('compras', [['status', '==', 'pedido']]).catch(() => []), S.store.consulta('compras', [['entregue.em', '>=', `${somaMes(mkDe(hojeISO()), -6)}-01`]]).catch(() => [])]);
+  const compras = juntarPorId(cpAb, cpEnt);
   S.cpCache = compras;
   if (!S.acessos) S.acessos = await S.store.list('equipeAcesso').catch(() => []);
   const produtos = produtosCfg();
@@ -2544,7 +2549,7 @@ function ligarCaixaFunc() {
 // --- painel do administrador (#/caixa) ---
 async function telaCaixaAdmin(mkSel) {
   const mk = mkSel || mkDe(hojeISO());
-  const todas = await S.store.list('caixaNotas').catch(() => []);
+  const todas = await S.store.consulta('caixaNotas', [['dia', '>=', `${mk}-01`], ['dia', '<=', `${mk}-31`]]).catch(() => []);
   if (!S.acessos) S.acessos = await S.store.list('equipeAcesso').catch(() => []);
   const doMes = todas.filter((n) => (n.dia || '').slice(0, 7) === mk).sort((a, b) => cxMs(b) - cxMs(a));
   const soma = (t) => doMes.filter((n) => n.tipo === t).reduce((a, n) => a + (Number(n.valor) || 0), 0);
@@ -2822,6 +2827,7 @@ async function telaCCT() {
 
 // ---------- TELA: demonstrativo (Regulamento 4.3) ----------
 async function telaDemo(mk, id) {
+  if (!mk || !id) { location.hash = '#/equipe'; return; }
   const M = await mes(mk);
   const ap = C.apuraMes(mk, M, S.cfg, S.funcs);
   const pf = ap.porFunc[id];
@@ -3226,7 +3232,7 @@ async function telaSulgasAberto() {
   S.nfPrefill = null;
   const { ini, fim, itens } = await sulgasEmAberto();
   const fechs = await fechamentosSulgas();
-  const nfsSul = {}; for (const n of await S.store.list('nfs').catch(() => [])) nfsSul[n.id] = n;
+  const nfsSul = {}; await Promise.all(fechs.filter((f) => f.nfId).map(async (f) => { try { const n = await S.store.get('nfs', f.nfId); if (n) nfsSul[f.nfId] = { id: f.nfId, ...n }; } catch (e) { /* sem acesso */ } }));
   const botaoNF = (f) => {
     const n = f.nfId && nfsSul[f.nfId];
     if (n && n.status !== 'cancelada') return n.status === 'pendente' ? '<button class="btn mini" disabled>⏳ NF solicitada</button>' : `<button class="btn mini" disabled>✅ NF emitida</button>${n.nf ? ` <a class="tag" href="#/nfs" title="ver no painel de notas">ver</a>` : ''}`;
