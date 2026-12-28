@@ -1,17 +1,17 @@
-import * as C from './calc.js';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js';
-import * as A from './analise.js';
-import * as V from './convenio.js';
-import * as K from './cct.js';
-import * as P from './ponto.js';
-import * as E from './escala.js';
-import * as CT from './contas.js';
-const PDFM = () => import('./pdfmini.js');
-import { EMAIL_BACKUP } from './firebase-config.js';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
+import * as C from './calc.js?v=2.51.1';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.51.1';
+import * as A from './analise.js?v=2.51.1';
+import * as V from './convenio.js?v=2.51.1';
+import * as K from './cct.js?v=2.51.1';
+import * as P from './ponto.js?v=2.51.1';
+import * as E from './escala.js?v=2.51.1';
+import * as CT from './contas.js?v=2.51.1';
+const PDFM = () => import('./pdfmini.js?v=2.51.1');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.51.1';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.51.1';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.51.1';
 
-const VERSAO = '2.51.0';
+const VERSAO = '2.51.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1825,7 +1825,7 @@ function diaEscala(iso, ctx) {
 }
 async function telaCalendario(mk) {
   const ctx = ctxEscala(), cor = {}; ctx.pessoas.forEach((p, i) => { cor[p.id] = CORES_PESSOA[i % CORES_PESSOA.length]; });
-  const ini = (p) => p.nome.split(' ')[0];
+  const ini = (p) => String((p && p.nome) || '?').split(' ')[0];
   const meses = [mk, somaMes(mk, 1)];
   const mesHTML = (m) => {
     const [y, mm] = m.split('-').map(Number), n = new Date(y, mm, 0).getDate(), pri = new Date(y, mm - 1, 1).getDay();

@@ -1,5 +1,5 @@
-import * as E from './escala.js';
-import { aplicarReais } from './reais.js';
+import * as E from './escala.js?v=2.51.1';
+import { aplicarReais } from './reais.js?v=2.51.1';
 // Regras do Programa de Premiação da Lavagem (Regulamento, Cláusulas 1, 3 e 4)
 // e cálculos do mês. Funções puras: não acessam banco nem tela.
 
