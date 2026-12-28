@@ -539,3 +539,6 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .cal-eu.folga { color: #888; font-weight: 400; }
 .cal-p.cinza { background: #c4c9d0; color: #fff; }
 #calFDet:empty { display: none; }
+
+.cal-d.faixa { outline: 3px solid #f2b632; background: #fff3c4 !important; }
+.cal-fer { border: 2px solid #f2b632; }

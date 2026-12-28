@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.55.1';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.55.1';
-import * as A from './analise.js?v=2.55.1';
-import * as V from './convenio.js?v=2.55.1';
-import * as K from './cct.js?v=2.55.1';
-import * as P from './ponto.js?v=2.55.1';
-import * as E from './escala.js?v=2.55.1';
-import * as CT from './contas.js?v=2.55.1';
-const PDFM = () => import('./pdfmini.js?v=2.55.1');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.55.1';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.55.1';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.55.1';
+import * as C from './calc.js?v=2.56.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.56.0';
+import * as A from './analise.js?v=2.56.0';
+import * as V from './convenio.js?v=2.56.0';
+import * as K from './cct.js?v=2.56.0';
+import * as P from './ponto.js?v=2.56.0';
+import * as E from './escala.js?v=2.56.0';
+import * as CT from './contas.js?v=2.56.0';
+const PDFM = () => import('./pdfmini.js?v=2.56.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.56.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.56.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.56.0';
 
-const VERSAO = '2.55.1';
+const VERSAO = '2.56.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1936,7 +1936,7 @@ function diaEscala(iso, ctx) {
 }
 async function telaCalendario(mk) {
   const ctx = ctxEscala(), cor = {}; ctx.pessoas.forEach((p, i) => { cor[p.id] = CORES_PESSOA[i % CORES_PESSOA.length]; });
-  const ini = (p) => String((p && p.nome) || '?').split(' ')[0];
+  const ini = (p) => String((p && p.nome) || '?').split(' ')[0], ini2 = ini;
   const meses = [mk, somaMes(mk, 1)];
   const mesHTML = (m) => {
     const [y, mm] = m.split('-').map(Number), n = new Date(y, mm, 0).getDate(), pri = new Date(y, mm - 1, 1).getDay();
@@ -1946,10 +1946,26 @@ async function telaCalendario(mk) {
       const cls = x.tipo !== 'aberto' ? x.tipo : `${new Date(iso + 'T12:00').getDay() === 6 || x.esp ? 'sab' : ''} ${x.esp ? 'esp' : ''} ${x.alerta ? 'alerta' : ''}`;
       const corpo = x.tipo === 'domingo' ? '' : x.tipo === 'fechado' ? `<i>fechado${ctx.fechados[iso] === 'banco' ? ' ⏱' : ''}</i>`
         : (x.esp ? '<i class="cal-esp">hor. sáb.</i>' : '') + x.trab.map((t) => `<span class="cal-p ${t.motivo === 'folga trabalhada' ? 'ftrab' : ''}" style="background:${cor[t.p.id]}">${esc(ini(t.p).slice(0, 3))}${t.motivo === 'folga trabalhada' ? '★' : ''}</span>`).join('') + x.ferias.map((p) => `<span class="cal-p fer" style="color:${cor[p.id]}">🏖${esc(ini(p).slice(0, 3))}</span>`).join('');
-      cels += `<button class="cal-d ${cls} ${S.calDia === iso ? 'sel' : ''}" data-act="calDia" data-dia="${iso}"><b>${d}</b>${corpo}</button>`;
+      const fx = S.calFer && S.calFer.ini && iso >= S.calFer.ini && iso <= (S.calFer.fim || S.calFer.ini);
+      cels += `<button class="cal-d ${cls} ${S.calDia === iso && !S.calFer ? 'sel' : ''} ${fx ? 'faixa' : ''}" data-act="calDia" data-dia="${iso}"><b>${d}</b>${corpo}</button>`;
     }
     return `<section class="card cal-mes"><h3>${nomeMes(m)}</h3><div class="cal-sem">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((x) => `<span>${x}</span>`).join('')}</div><div class="cal-grade">${cels}</div></section>`;
   };
+  const painelFerias = (() => {
+    if (S.leitura) return '';
+    const cf = S.calFer;
+    if (!cf) return `<p><button class="btn" data-act="calFerIni">🏖 Lançar férias no calendário</button></p>`;
+    const ini = cf.ini, fim = cf.fim || cf.ini;
+    const sel = cf.quem ? ctx.pessoas.find((p) => p.id === cf.quem) : null, parc = sel ? E.parceiroDe(sel, ctx) : null;
+    return `<section class="card cal-fer"><h3>🏖 Lançar férias</h3>
+      <p>${!ini ? 'Toque no <b>primeiro dia</b> das férias.' : !cf.fim ? `Início: <b>${dataBR(ini)}</b>. Agora toque no <b>último dia</b> (ou salve só este dia).` : `De <b>${dataBR(ini)}</b> a <b>${dataBR(fim)}</b> · <b>${E.diasEntre(ini, fim)} dias</b> corridos`}</p>
+      ${ini ? `<div class="esc-chips"><small>Quem:</small>${ctx.pessoas.map((p) => `<button class="chip ${cf.quem === p.id ? 'on' : ''}" data-act="calFerQuem" data-id="${p.id}">${esc(ini2(p))}</button>`).join('')}</div>
+      <div class="linha"><label>Quem cobre<select id="calFerCobre"><option value="">ninguém</option>${ctx.pessoas.filter((p) => p.id !== cf.quem).map((p) => `<option value="${p.id}" ${p.id === (cf.cobre ?? parc) ? 'selected' : ''}>${esc(ini2(p))}</option>`).join('')}</select></label>
+        <label>Horas a mais de quem trabalha na folga<select id="calFerForma"><option value="banco">banco de horas</option><option value="extra" ${cf.forma === 'extra' ? 'selected' : ''}>pagas como extra</option></select></label></div>
+      <p><button class="btn grande-inline" data-act="calFerSalvar" ${cf.quem ? '' : 'disabled'}>Salvar férias</button> <button class="btn link" data-act="calFerCancelar">cancelar</button></p>
+      <p class="mini">Ao salvar, o app tira a pessoa da escala nesses dias, reorganiza os sábados, põe todos para trabalhar a folga da semana (mínimo de 3) e recalcula VT, VA e premiação.</p>` : '<p><button class="btn link" data-act="calFerCancelar">cancelar</button></p>'}
+    </section>`;
+  })();
   const det = (() => {
     const iso = S.calDia; if (!iso || !meses.includes(iso.slice(0, 7))) return '<p class="mini">Toque num dia para ver os horários.</p>';
     const x = diaEscala(iso, ctx), dw = new Date(iso + 'T12:00').getDay(), nomeD = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][dw];
@@ -1961,7 +1977,7 @@ async function telaCalendario(mk) {
     if (x.tipo !== 'aberto') return `<p><b>${nomeD} ${dataBR(iso)}</b>: ${x.tipo === 'fechado' ? `não abrimos${ctx.fechados[iso] === 'banco' ? ' · as horas previstas de cada um saem do banco de horas (quem está de férias não)' : ''}` : 'fechado (domingo)'}</p>${opcoes}`;
     return `<p><b>${nomeD} ${dataBR(iso)}</b>${x.esp ? ' · <b>horário de sábado / feriado</b>' : ''}${x.alerta ? ` <span class="neg">⚠ ${x.alerta}</span>` : ''}</p>${opcoes}${quem}
       ${x.trab.map((t) => `<div class="cal-lin"><span class="cal-p" style="background:${cor[t.p.id]}">${esc(ini(t.p))}</span> ${E.mh(t.t.e)}–${E.mh(t.t.s)} <small>${t.p.atende ? 'atendente' : 'lavador'}${t.motivo === 'cobre férias' ? ' · cobre férias' : t.motivo === 'folga trabalhada' ? ` · <b>trabalha na folga</b> (${t.de && ctx.pessoas.find((q) => q.id === t.de) ? `férias de ${esc(ini(ctx.pessoas.find((q) => q.id === t.de)))}` : 'férias'}; ${t.forma === 'extra' ? 'paga como extra' : 'vai para o banco'})` : t.motivo === 'cobertura' ? ' · cobre folga' : ''}</small></div>`).join('')}
-      ${x.ferias.length ? `<p class="mini">🏖 De férias: ${x.ferias.map((p) => esc(ini(p))).join(', ')}</p>` : ''}
+      ${x.ferias.length ? `<p class="mini">🏖 De férias: ${x.ferias.map((p) => { const v = E.feriasEm(p, iso) || {}; return `${esc(ini(p))} <small>(${dataBR(v.ini || iso).slice(0, 5)} a ${dataBR(v.fim || iso).slice(0, 5)})</small>${S.leitura ? '' : ` <button class="btn link mini perigo" data-act="calFerApagar" data-f="${p.id}" data-id="${v.id || ''}">apagar</button>`}`; }).join(' · ')}</p>` : ''}
       ${x.folga.length ? `<p class="mini">Folga: ${x.folga.map((p) => esc(ini(p))).join(', ')}</p>` : ''}`;
   })();
   const alertas = []; for (const m of meses) { const [y, mm] = m.split('-').map(Number); for (let d = 1; d <= new Date(y, mm, 0).getDate(); d++) { const iso = `${m}-${String(d).padStart(2, '0')}`, x = diaEscala(iso, ctx); if (x.alerta) alertas.push(`${dataBR(iso).slice(0, 5)} ${x.alerta}`); } }
@@ -1971,7 +1987,8 @@ async function telaCalendario(mk) {
   <div class="cal-leg">${ctx.pessoas.map((p) => `<span><span class="cal-p" style="background:${cor[p.id]}">${esc(ini(p).slice(0, 3))}</span> ${esc(ini(p))} <small>${p.atende ? 'atend.' : 'lav.'}</small></span>`).join('')}<span><span class="cal-p fer">🏖</span> férias</span><span>★ trabalha na folga (alguém de férias: mínimo de 3)</span></div>
   ${cf.length ? `<section class="card alerta-card">🏖 Sábado marcado para quem está de férias: ${cf.map((c) => `${dataBR(c.sab).slice(0, 5)} ${esc(ini(ctx.pessoas.find((p) => p.id === c.id)))}`).join(' · ')}${S.leitura ? '' : ' <button class="btn" data-act="escFerias">Ajustar</button>'}</section>` : ''}
   ${alertas.length ? `<section class="card alerta-card">⚠ Dias descobertos: ${alertas.join(' · ')}</section>` : ''}
-  <section class="card cal-det" id="calDet">${det}</section>
+  ${painelFerias}
+  ${S.calFer ? '' : `<section class="card cal-det" id="calDet">${det}</section>`}
   ${meses.map(mesHTML).join('')}
   <p><button class="btn" data-act="enviarPdf" disabled>📲 Enviar PDF do calendário</button></p>
   <p class="mini">Toque num dia para escolher se abrimos, se não abrimos ou se é horário de sábado / feriado (e quem trabalha). Calculado pela escala: horários da ficha de cada um, sábados marcados (com a folga na mesma semana), férias e quem cobre, e os dias em que não abrimos.</p>`;
@@ -3782,7 +3799,43 @@ $app.addEventListener('click', async (ev) => {
       }
       agendarPortal(); toast(n ? `Horários ajustados para ${n} funcionário(s)` : 'Ninguém passava de 8h24 por dia'); telaEscala(S.ctxEscala); break;
     }
-    case 'calDia': { S.calDia = el.dataset.dia; telaCalendario(location.hash.split('/')[2] || el.dataset.dia.slice(0, 7)); break; }
+    case 'calDia': {
+      const dia = el.dataset.dia, cf = S.calFer;
+      if (cf && !S.leitura) {
+        // modo férias: primeiro toque = início, segundo = fim; um terceiro recomeça
+        if (!cf.ini || cf.fim) { cf.ini = dia; cf.fim = null; } else if (dia < cf.ini) { cf.fim = cf.ini; cf.ini = dia; } else cf.fim = dia;
+      } else S.calDia = dia;
+      telaCalendario(location.hash.split('/')[2] || dia.slice(0, 7)); break;
+    }
+    case 'calFerIni': S.calFer = { ini: null, fim: null, quem: null }; telaCalendario(location.hash.split('/')[2] || mkDe(hojeISO())); break;
+    case 'calFerCancelar': S.calFer = null; telaCalendario(location.hash.split('/')[2] || mkDe(hojeISO())); break;
+    case 'calFerQuem': {
+      const cf = S.calFer; if (!cf) break;
+      const c = document.getElementById('calFerCobre'), fo = document.getElementById('calFerForma');
+      if (fo) cf.forma = fo.value;
+      cf.quem = el.dataset.id; cf.cobre = undefined; if (c && c.dataset.mexeu) cf.cobre = c.value;
+      telaCalendario(location.hash.split('/')[2] || mkDe(hojeISO())); break;
+    }
+    case 'calFerSalvar': {
+      const cf = S.calFer; if (!cf || !cf.ini || !cf.quem) break;
+      const ini = cf.ini, fim = cf.fim || cf.ini, f = S.funcs.find((x) => x.id === cf.quem); if (!f) break;
+      const sobrepoe = (f.ferias || []).find((v) => v.ini && v.fim && !(fim < v.ini || ini > v.fim));
+      if (sobrepoe && !confirm(`${f.nome.split(' ')[0]} já tem férias de ${dataBR(sobrepoe.ini)} a ${dataBR(sobrepoe.fim)}, que cruzam com esse período. Lançar mesmo assim?`)) break;
+      const cobre = (document.getElementById('calFerCobre') || {}).value || '', forma = (document.getElementById('calFerForma') || {}).value || 'banco';
+      f.ferias = [...(f.ferias || []), { id: 'v' + Date.now().toString(36), ini, fim, cobre, forma, obs: '' }];
+      await salvarFunc(f);
+      const tr = await reorganizarSabadosFerias();
+      agendarPortal(); S.calFer = null; S.calDia = ini;
+      toast(`Férias de ${f.nome.split(' ')[0]} lançadas: ${E.diasEntre(ini, fim)} dias${tr ? ` · ${tr}` : ''}`);
+      telaCalendario(location.hash.split('/')[2] || ini.slice(0, 7)); break;
+    }
+    case 'calFerApagar': {
+      const f = S.funcs.find((x) => x.id === el.dataset.f); if (!f) break;
+      if (!confirm(`Apagar estas férias de ${f.nome.split(' ')[0]}?`)) break;
+      f.ferias = (f.ferias || []).filter((v) => v.id !== el.dataset.id); await salvarFunc(f);
+      const tr = await reorganizarSabadosFerias(); agendarPortal(); toast(`Férias apagadas${tr ? ` · ${tr}` : ''}`);
+      telaCalendario(location.hash.split('/')[2] || mkDe(hojeISO())); break;
+    }
     case 'calTipo': {
       const ce = cfgEscala(), dia = el.dataset.dia, tipo = el.dataset.tipo, ehSab = new Date(dia + 'T12:00').getDay() === 6;
       const tinha = ce.sabados[dia] || [], estavaFechado = !!ce.fechados[dia];
