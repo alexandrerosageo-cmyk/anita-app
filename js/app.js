@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.72.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.72.0';
-import * as A from './analise.js?v=2.72.0';
-import * as V from './convenio.js?v=2.72.0';
-import * as K from './cct.js?v=2.72.0';
-import * as P from './ponto.js?v=2.72.0';
-import * as E from './escala.js?v=2.72.0';
-import * as CT from './contas.js?v=2.72.0';
-const PDFM = () => import('./pdfmini.js?v=2.72.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.72.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.72.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.72.0';
+import * as C from './calc.js?v=2.72.1';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.72.1';
+import * as A from './analise.js?v=2.72.1';
+import * as V from './convenio.js?v=2.72.1';
+import * as K from './cct.js?v=2.72.1';
+import * as P from './ponto.js?v=2.72.1';
+import * as E from './escala.js?v=2.72.1';
+import * as CT from './contas.js?v=2.72.1';
+const PDFM = () => import('./pdfmini.js?v=2.72.1');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.72.1';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.72.1';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.72.1';
 
-const VERSAO = '2.72.0';
+const VERSAO = '2.72.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1557,7 +1557,8 @@ function escalaParaFunc(f) {
   const p = ctx.pessoas.find((x) => x.id === f.id);
   if (p) for (let iso = hoje; iso <= E.addDias(hoje, 62); iso = E.addDias(iso, 1)) if (E.folgaAposSabado(p, iso, ctx)) out.folgas.push(iso);
   // calendário da equipe: em cada dia, o que ele faz (com horário) e só o primeiro nome dos colegas que trabalham ou estão de férias
-  out.cal = { meses: [mkDe(hoje), somaMes(mkDe(hoje), 1)], dias: {} };
+  const mk0 = mkDe(hoje) < mkDe(ctx.desde) ? mkDe(ctx.desde) : mkDe(hoje); // antes da escala 5x2 não mostra
+  out.cal = { meses: [mk0, somaMes(mk0, 1)], dias: {}, legenda: ctx.pessoas.filter((p) => p.id !== f.id).map((p) => [String(p.nome || '').slice(0, 3), p.nome.split(' ')[0]]) };
   for (const mk of out.cal.meses) {
     const [y, m] = mk.split('-').map(Number);
     for (let d = 1; d <= new Date(y, m, 0).getDate(); d++) {
@@ -1990,7 +1991,7 @@ function calFuncHTML(es, pf) {
     return `<h4>${nomeMes(m)}</h4><div class="cal-sem">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((x) => `<span>${x}</span>`).join('')}</div><div class="cal-grade">${cels}</div>`;
   };
   return `<section class="card calf"><details ${S.calFAberto ? 'open' : ''}><summary><h3 style="display:inline">📅 Calendário da equipe</h3></summary>
-    <p class="mini">Em cor, os seus dias de trabalho (com o horário de entrada); em cinza, os colegas que trabalham no dia. ★ = trabalha na folga porque alguém está de férias. Toque num dia para ver os detalhes.</p>
+    <p class="mini">Cada quadrado é um dia. <b>Azul</b> = você trabalha, com o horário em que entra. <b>Cinza claro</b> = sua folga (ou "fechado", quando o estacionamento não abre). As etiquetas cinza são os colegas que trabalham no dia${(c.legenda || []).length ? ` (${c.legenda.map(([a, n]) => `${esc(a)} = ${esc(n)}`).join(', ')})` : ''}. ★ = você trabalha na folga porque alguém está de férias. Toque num dia para ver seu horário completo.</p>
     <div id="calFDet" class="cal-det mini"></div>
     ${c.meses.map(mesHTML).join('')}</details></section>`;
 }

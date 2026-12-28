@@ -1,6 +1,6 @@
 // Convênio de sábados/feriados (ex.: Altis): leitura do relatório do sistema do estacionamento
 // e cálculo de vagas simultâneas por hora, carros extras e valor a cobrar. Funções puras.
-import { r2, pad } from './calc.js?v=2.72.0';
+import { r2, pad } from './calc.js?v=2.72.1';
 
 export const CONV_PADRAO = { nome: 'Altis', filtro: 'Altis', valorDia: 375, vagas: 10, valorExtra: 14, regra: 'periodo', inicio: '09:30', fechamento: '15:30' };
 export const REGRAS = {
