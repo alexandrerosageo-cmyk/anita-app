@@ -542,3 +542,8 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 
 .cal-d.faixa { outline: 3px solid #f2b632; background: #fff3c4 !important; }
 .cal-fer { border: 2px solid #f2b632; }
+
+.pg2 tr.grupo th { background: none; color: #0a2540; text-align: center; border-bottom: 2px solid #f2b632; font-size: .8rem; }
+.pg2 td.adi { background: #fff8e6; }
+.pg2 td small, .resumo-folha th small { display: block; font-weight: 400; }
+.pg2 td:first-child { min-width: 7rem; max-width: 11rem; white-space: normal; }

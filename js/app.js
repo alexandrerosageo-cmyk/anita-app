@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.56.1';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.56.1';
-import * as A from './analise.js?v=2.56.1';
-import * as V from './convenio.js?v=2.56.1';
-import * as K from './cct.js?v=2.56.1';
-import * as P from './ponto.js?v=2.56.1';
-import * as E from './escala.js?v=2.56.1';
-import * as CT from './contas.js?v=2.56.1';
-const PDFM = () => import('./pdfmini.js?v=2.56.1');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.56.1';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.56.1';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.56.1';
+import * as C from './calc.js?v=2.57.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.57.0';
+import * as A from './analise.js?v=2.57.0';
+import * as V from './convenio.js?v=2.57.0';
+import * as K from './cct.js?v=2.57.0';
+import * as P from './ponto.js?v=2.57.0';
+import * as E from './escala.js?v=2.57.0';
+import * as CT from './contas.js?v=2.57.0';
+const PDFM = () => import('./pdfmini.js?v=2.57.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.57.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.57.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.57.0';
 
-const VERSAO = '2.56.1';
+const VERSAO = '2.57.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1025,23 +1025,29 @@ async function telaEquipe(mk) {
     const mkProx = somaMes(mk, 1), Mp = await mes(mkProx), diaPg = C.diaPagamento(mk);
     for (const l of linhas) l.vtProx = C.folhaFunc(l.f, null, (Mp.folha || {})[l.f.id], S.cfg, mkProx, S.funcs);
     const soma = (k) => C.r2(linhas.reduce((a, l) => a + l.r[k], 0));
-    const resumo = `<section class="card"><h3>Resumo da folha${daPlanilha ? ' <small>valores vindos da planilha, todos editáveis abaixo</small>' : ''}</h3>
-      <div class="rola"><table class="tab resumo-folha"><thead><tr><th>Nome</th><th>Salário</th><th>Prêmio</th><th>Extras</th><th>Desc.</th><th>Total</th><th>VT</th></tr></thead><tbody>
-      ${linhas.map(({ f, r }) => `<tr data-ancora="func-${f.id}" class="clic"><td><b>${esc(f.nome)}</b><small>${r.diasTrab} dias</small></td><td>${brl(r.salario)}</td><td>${brl(r.premio)}</td><td>${r.extras ? brl(r.extras) : '—'}</td><td>${r.descontos ? '−' + brl(r.descontos) : '—'}</td><td><b>${brl(r.total)}</b></td><td>${brl(r.vt)}</td></tr>`).join('')}
+    const nM = nomeMes(mk).split(' ')[0], nP = nomeMes(mkProx).split(' ')[0], diaPgAnt = `${mk}-01`;
+    const resumo = `<section class="card"><h3>Folha de ${nM} <small>custo do mês${daPlanilha ? ' · valores vindos da planilha, todos editáveis abaixo' : ''}</small></h3>
+      <div class="rola"><table class="tab resumo-folha"><thead><tr><th>Nome</th><th>Salário</th><th>Premiação</th><th>Extras</th><th>Desc.</th><th>Total</th><th>VT de ${nM}<small>pago em ${dataBR(diaPgAnt).slice(0, 5)}</small></th></tr></thead><tbody>
+      ${linhas.map(({ f, r }) => `<tr data-ancora="func-${f.id}" class="clic"><td><b>${esc(f.nome)}</b><small>${r.diasTrab} dias</small></td><td>${brl(r.salario)}</td><td>${brl(r.premio)}</td><td>${r.extras ? brl(r.extras) : '—'}</td><td>${r.descontos ? '−' + brl(r.descontos) : '—'}</td><td><b>${brl(r.total)}</b></td><td>${brl(r.vt)}<small>${r.vtDias} dias</small></td></tr>`).join('')}
       <tr class="tot"><td>Total</td><td>${brl(soma('salario'))}</td><td>${brl(soma('premio'))}</td><td>${brl(soma('extras'))}</td><td>${soma('descontos') ? '−' + brl(soma('descontos')) : '—'}</td><td>${brl(soma('total'))}</td><td>${brl(soma('vt'))}</td></tr>
       </tbody></table></div>
-      <p class="mini">Total a desembolsar: <b>${brl(C.r2(soma('total') + soma('vt')))}</b> (folha + VT).</p></section>`;
-    const somaP = (fn) => C.r2(linhas.reduce((a, l) => a + fn(l), 0));
-    const pagamento = `<section class="card pagamento"><h3>💵 Pagamento de ${dataBR(diaPg)} <small>${nomeMes(mk).split(' ')[0]} + VT de ${nomeMes(mkProx).split(' ')[0]}</small></h3>
-      <div class="rola"><table class="tab resumo-folha"><thead><tr><th>Nome</th><th>Prêmio</th><th>Extras</th><th>Desc.</th><th>VT ${nomeMes(mkProx).slice(0, 3)}</th><th>Pagar dia 1º</th>${linhas.some((l) => l.vtProx.temVa) ? `<th>VA ${nomeMes(mkProx).slice(0, 3)} <small>cartão</small></th>` : ''}</tr></thead><tbody>
-      ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b></td><td>${brl(l.r.premio)}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td>
-        <td><input class="mini-in" inputmode="numeric" data-folha-prox="${l.f.id}" value="${l.vtProx.vtDias}" title="dias de VT de ${nomeMes(mkProx)}"> × ${brl(l.vtProx.vtDia)}<br><b>${brl(l.vtProx.vt)}</b>${((Mp.folha || {})[l.f.id] || {}).vtDias != null ? `<br><small class="alerta">✎ digitado à mão</small> <button class="btn link mini" data-act="vtAuto" data-f="${l.f.id}" data-mk="${mkProx}">usar o calendário</button>` : ''}</td>
-        <td><b>${brl(C.r2(l.r.variavel + l.vtProx.vt))}</b></td>${linhas.some((x) => x.vtProx.temVa) ? `<td>${l.vtProx.temVa ? `${brl(l.vtProx.va)}<small>${l.vtProx.vaDias} dias</small>` : '—'}</td>` : ''}</tr>
-        <tr class="sub"><td colspan="7"><small>${((Mp.folha || {})[l.f.id] || {}).vtDias != null ? '✎ dias de VT digitados à mão' : C.diasEscala(l.f, mkProx, S.cfg, S.funcs) != null ? `pelo calendário` : `<span class="neg">sem escala para ${nomeMes(mkProx).split(' ')[0]}: conta dias úteis</span>`}${C.diasFeriasNoMes(l.f, mkProx) ? ` · 🏖 ${C.diasFeriasNoMes(l.f, mkProx)} dias de férias em ${nomeMes(mkProx).split(' ')[0]}` : ` · sem férias em ${nomeMes(mkProx).split(' ')[0]}`}</small></td></tr>`).join('')}
-      <tr class="tot"><td>Total</td><td>${brl(somaP((l) => l.r.premio))}</td><td>${brl(somaP((l) => l.r.extras))}</td><td>${somaP((l) => l.r.descontos) ? '−' + brl(somaP((l) => l.r.descontos)) : '—'}</td><td>${brl(somaP((l) => l.vtProx.vt))}</td><td>${brl(somaP((l) => l.r.variavel + l.vtProx.vt))}</td>${linhas.some((l) => l.vtProx.temVa) ? `<td>${brl(somaP((l) => l.vtProx.va))}</td>` : ''}</tr>
+      <p class="mini">Custo de ${nM}: <b>${brl(C.r2(soma('total') + soma('vt')))}</b> (salários, premiação, extras e descontos de ${nM} + o VT de ${nM}, que foi pago adiantado em ${dataBR(diaPgAnt)}).</p></section>`;
+    const somaP = (fn) => C.r2(linhas.reduce((a, l) => a + fn(l), 0)), temVA = linhas.some((l) => l.vtProx.temVa);
+    const origem = (l) => { const man = ((Mp.folha || {})[l.f.id] || {}).vtDias != null, esc2 = C.diasEscala(l.f, mkProx, S.cfg, S.funcs) != null, fer = C.diasFeriasNoMes(l.f, mkProx);
+      return `${man ? `<span class="alerta">✎ dias digitados à mão</span> <button class="btn link mini" data-act="vtAuto" data-f="${l.f.id}" data-mk="${mkProx}">usar o calendário</button>` : esc2 ? 'dias pelo calendário' : '<span class="neg">sem escala: dias úteis</span>'}${fer ? ` · 🏖 ${fer} dias de férias em ${nP}` : ''}`; };
+    const pagamento = `<section class="card pagamento"><h3>💵 Pagamento de ${dataBR(diaPg)}</h3>
+      <p class="mini">No dia ${dataBR(diaPg)} vão juntos: o que foi <b>trabalhado em ${nM}</b> (premiação, extras, descontos) e o <b>adiantamento de ${nP}</b> (VT por PIX e VA no cartão, pelos dias que cada um vai trabalhar em ${nP}).</p>
+      <div class="rola"><table class="tab resumo-folha pg2"><thead>
+        <tr class="grupo"><th></th><th colspan="3">Trabalhado em ${nM}</th><th colspan="${temVA ? 3 : 2}">Adiantado para ${nP}</th><th></th></tr>
+        <tr><th>Nome</th><th>Premiação</th><th>Extras</th><th>Desc.</th><th>Dias em ${nP}</th><th>VT <small>PIX</small></th>${temVA ? '<th>VA <small>cartão</small></th>' : ''}<th>PIX no dia 1º</th></tr></thead><tbody>
+      ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b><small>${origem(l)}</small></td><td>${brl(l.r.premio)}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td>
+        <td class="adi"><input class="mini-in" inputmode="numeric" data-folha-prox="${l.f.id}" value="${l.vtProx.vtDias}" title="dias de trabalho em ${nomeMes(mkProx)} (VT e VA)"></td>
+        <td class="adi">${brl(l.vtProx.vt)}<small>${l.vtProx.vtDias} × ${brl(l.vtProx.vtDia)}</small></td>
+        ${temVA ? `<td class="adi">${l.vtProx.temVa ? brl(l.vtProx.va) : '—'}</td>` : ''}
+        <td><b>${brl(C.r2(l.r.variavel + l.vtProx.vt))}</b></td></tr>`).join('')}
+      <tr class="tot"><td>Total</td><td>${brl(somaP((l) => l.r.premio))}</td><td>${brl(somaP((l) => l.r.extras))}</td><td>${somaP((l) => l.r.descontos) ? '−' + brl(somaP((l) => l.r.descontos)) : '—'}</td><td></td><td>${brl(somaP((l) => l.vtProx.vt))}</td>${temVA ? `<td>${brl(somaP((l) => l.vtProx.va))}</td>` : ''}<td><b>${brl(somaP((l) => l.r.variavel + l.vtProx.vt))}</b></td></tr>
       </tbody></table></div>
-      <p class="mini">VT e VA de ${nomeMes(mkProx).split(' ')[0]} pelos dias em que cada um vai trabalhar no calendário da escala (sábados, folgas trabalhadas e feriados com horário de sábado contam; férias e dias fechados não). Mudou o calendário, muda aqui. Dá para corrigir os dias de VT na caixinha.</p>
-      <p class="mini">No dia 1º vão prêmios, extras e descontos de ${nomeMes(mk).split(' ')[0]}, o VT de ${nomeMes(mkProx).split(' ')[0]} por PIX e o VA no cartão. Salários: ${brl(somaP((l) => l.r.salario))}, pagos à parte.</p>
+      <p class="mini">Os dias de ${nP} contam sábados, folgas trabalhadas e feriados com horário de sábado; não contam férias, folgas e dias fechados. Mudou o calendário ou as férias, muda aqui. Salários de ${nM} (${brl(somaP((l) => l.r.salario))}) são pagos à parte.</p>
       <div class="linha"><a class="btn pdfbtn" href="#/pagtopdf/${mk}">📄 PDF para o financeiro (com PIX)</a></div></section>`;
     folha = pagamento + resumo + linhas.map(({ f, pf, fo, r }) => {
       const motivo = !ap.regraNova ? 'regra antiga: sem bônus' : !fm ? 'equipe abaixo da meta mensal' : (pf.elegivelBonus ? `meta mensal ${fm.nivel}` : `presença ${Math.round(pf.presencaPct * 100)}% < ${S.cfg.presencaMin}%`);
@@ -1055,7 +1061,7 @@ async function telaEquipe(mk) {
           <div class="calc">= salário <b>${brl(r.salario)}</b></div>
           <label>Prêmio do mês (R$)<input data-folha="${f.id}" data-k="premioManual" inputmode="decimal" value="${fo.premioManual != null ? fmtN(fo.premioManual) : ''}" placeholder="${fmtN(pf.premioTotal) || '0'}"></label>
           <div class="calc span2">${fo.premioManual != null ? `<span class="alerta">${fo.premioOrigem === 'planilha' ? 'valor da planilha' : 'valor digitado'}</span> · calculado pelo app:  ${brl(pf.premioTotal)} <button class="btn link mini" data-act="premioAuto" data-id="${f.id}">usar o calculado</button>` : `calculado: diário ${brl(pf.premioDiario)}${ap.regraNova ? ` + bônus ${brl(pf.bonus)} (${motivo})` : ' (regra antiga)'} <a href="#/demo/${mk}/${f.id}" class="tag">demonstrativo</a>`}</div>
-          <label>VT deste mês: dias<input data-folha="${f.id}" data-k="vtDias" inputmode="numeric" value="${r.vtDias}"></label>
+          <label>VT de ${nomeMes(mk).split(' ')[0]} (pago em ${dataBR(mk + '-01').slice(0, 5)}): dias<input data-folha="${f.id}" data-k="vtDias" inputmode="numeric" value="${r.vtDias}"></label>
           <label>VT: valor por dia (R$)<input data-folha="${f.id}" data-k="vtDia" inputmode="decimal" value="${fmtN(r.vtDia)}"></label>
           <div class="calc">= VT <b>${brl(r.vt)}</b></div>
         </div>
