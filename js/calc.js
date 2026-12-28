@@ -1,5 +1,5 @@
-import * as E from './escala.js?v=2.65.0';
-import { aplicarReais } from './reais.js?v=2.65.0';
+import * as E from './escala.js?v=2.66.0';
+import { aplicarReais } from './reais.js?v=2.66.0';
 // Regras do Programa de Premiação da Lavagem (Regulamento, Cláusulas 1, 3 e 4)
 // e cálculos do mês. Funções puras: não acessam banco nem tela.
 
@@ -282,7 +282,8 @@ export function folhaFunc(f, pf, folha, cfg, mk, funcs) {
   const vaMes = Number(f.vaMes) || Number(pv.va) || 0, vaBase = Number(pv.vaDiasBase) || 22;
   const va = temVa ? (folha.vaManual != null ? r2(folha.vaManual) : r2(vaMes / vaBase * vaDias)) : 0;
   const off = folha.fixosOff || [];
-  const fixos = (f.fixos || []).map((x, i) => ({ i, ...calcFixo(x, salMes, cfg, vt), vt: ehFixoVT(x), ativo: !off.includes(i) }));
+  // folha.semGratif: gratificações fixas (+) pagas pela folha do contador, fora do PIX deste mês
+  const fixos = (f.fixos || []).map((x, i) => ({ i, ...calcFixo(x, salMes, cfg, vt), vt: ehFixoVT(x), ativo: !off.includes(i) && !(folha.semGratif && x.sinal !== '-') }));
   // o desconto do VT acompanha o VT do mês (pago adiantado no dia 1º): não entra nos descontos do mês trabalhado
   const fx = (sn) => r2(fixos.filter((x) => x.ativo && !x.vt && x.sinal === sn).reduce((a, x) => a + x.valor, 0));
   const vtDesc = r2(Math.min(vt, fixos.filter((x) => x.ativo && x.vt).reduce((a, x) => a + x.valor, 0)));

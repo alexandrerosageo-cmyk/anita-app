@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.65.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.65.0';
-import * as A from './analise.js?v=2.65.0';
-import * as V from './convenio.js?v=2.65.0';
-import * as K from './cct.js?v=2.65.0';
-import * as P from './ponto.js?v=2.65.0';
-import * as E from './escala.js?v=2.65.0';
-import * as CT from './contas.js?v=2.65.0';
-const PDFM = () => import('./pdfmini.js?v=2.65.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.65.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.65.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.65.0';
+import * as C from './calc.js?v=2.66.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.66.0';
+import * as A from './analise.js?v=2.66.0';
+import * as V from './convenio.js?v=2.66.0';
+import * as K from './cct.js?v=2.66.0';
+import * as P from './ponto.js?v=2.66.0';
+import * as E from './escala.js?v=2.66.0';
+import * as CT from './contas.js?v=2.66.0';
+const PDFM = () => import('./pdfmini.js?v=2.66.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.66.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.66.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.66.0';
 
-const VERSAO = '2.65.0';
+const VERSAO = '2.66.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -962,19 +962,19 @@ async function telaPagtoPdf(mk) {
   const lista = S.funcs.filter((f) => { const pf = ap.porFunc[f.id]; return C.ativoEm(f, `${mk}-15`) || (pf && (pf.T || pf.F || pf.J || pf.premioDiario)) || ((M.folha || {})[f.id]); }).sort((a, b) => a.nome.localeCompare(b.nome));
   const linhas = lista.map((f) => {
     const pf = ap.porFunc[f.id] || { T: 0, F: 0, J: 0, previstos: 0, presencaPct: 0, premioDiario: 0, bonus: 0, premioTotal: 0, elegivelBonus: false, dias: [] };
-    const fo = (M.folha || {})[f.id] || {}, r = C.folhaFunc(f, pf, fo, S.cfg, mk, S.funcs), vt = C.folhaFunc(f, null, folhaProx(Mp, f.id), S.cfg, mkProx, S.funcs);
+    const fo = (M.folha || {})[f.id] || {}, r = C.folhaFunc(f, pf, folhaMes(M, mk, f.id), S.cfg, mk, S.funcs), vt = C.folhaFunc(f, null, folhaProx(Mp, f.id), S.cfg, mkProx, S.funcs);
     const det = [...(fo.extras || []).filter((e) => Number(e.valor)).map((e) => `+ ${e.desc || 'extra'} ${brl(e.valor)}`), ...(fo.descontos || []).filter((e) => Number(e.valor)).map((e) => `− ${e.desc || 'desconto'} ${brl(e.valor)}`)];
     const extras = [...(r.fixos || []).filter((x) => x.ativo && x.sinal === '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.extras || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Extra', valor: Number(e.valor) }))];
     const descontos = [...(r.fixos || []).filter((x) => x.ativo && !x.vt && x.sinal !== '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.descontos || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Desconto', valor: Number(e.valor) }))];
     if (pf.corte && txtCorte(pf.corte)) det.unshift(`premiação ${txtCorte(pf.corte)}`);
     const vaPix = vaPorPix(Mp) && vt.temVa ? vt.va : 0;
-    return { f, r, vt, vaPix, total: C.r2(r.variavel + vt.vtLiq + vaPix), det, diario: C.r2(pf.premioDiario || 0), bonus: C.r2(pf.bonus || 0), extras, descontos };
+    return { f, r, vt, vaPix, total: C.r2(r.variavel + vt.vtLiq + vaPix), det, diario: C.r2(pf.premioDiario || 0), bonus: C.r2(pf.bonus || 0), extras, descontos, corteTxt: pf.corte ? txtCorte(pf.corte) : '', diasTrab: pf.T || 0 };
   });
   const soma = (fn) => C.r2(linhas.reduce((a, l) => a + fn(l), 0)), temVA = linhas.some((l) => l.vt.temVa);
   document.title = `Pagamento ${dataBR(diaPg)} - Anita`;
   // guarda o que foi impresso para mostrar a cada funcionário no app do ponto
   if (!S.leitura) {
-    M.pagamentoPdf = { gerado: new Date().toISOString(), diaPg, mkVt: mkProx, linhas: Object.fromEntries(linhas.map((l) => [l.f.id, { premio: l.r.premio, diario: l.diario, bonus: l.bonus, extras: l.extras, descontos: l.descontos, vt: l.vt.vtLiq, vtBruto: l.vt.vt, vtDesc: l.vt.vtDesc, vtDias: l.vt.vtDias, vtDia: l.vt.vtDia, va: l.vt.va, vaDias: l.vt.vaDias, vaPix: !!l.vaPix, total: l.total }])) };
+    M.pagamentoPdf = { gerado: new Date().toISOString(), diaPg, mkVt: mkProx, linhas: Object.fromEntries(linhas.map((l) => [l.f.id, { premio: l.r.premio, diario: l.diario, bonus: l.bonus, extras: l.extras, descontos: l.descontos, vt: l.vt.vtLiq, vtBruto: l.vt.vt, vtDesc: l.vt.vtDesc, vtDias: l.vt.vtDias, vtDia: l.vt.vtDia, va: l.vt.va, vaDias: l.vt.vaDias, vaFerDias: l.vt.vaFerDias || 0, temVa: !!l.vt.temVa, vaPix: !!l.vaPix, corte: l.corteTxt, diasTrab: l.diasTrab, gratifFora: gratifFora(M, mk), total: l.total }])) };
     salvarMes(mk); gravarMes(mk).then(() => agendarPortal()).catch(() => {});
   }
   $app.innerHTML = `<div class="pdf-barra naoimprime"><a class="btn" href="#/equipe/${mk}">‹ Voltar</a><button class="btn grande-inline" data-act="enviarPdf" disabled>📲 Enviar PDF</button><button class="btn" data-act="imprimir">🖨️</button></div>
@@ -1075,6 +1075,9 @@ function fixosExplicados(f) {
 }
 // folha do mês seguinte (VT/VA adiantados) com a escolha de pagar ou não o VA: no mês todo (Mp.vaNao) ou por pessoa (vaOff)
 const vaPorPix = (Mp) => !(Mp && Mp.vaCartao);
+// gratificações fixas (caixa, insalubridade…) fora do PIX do dia 1º: no primeiro mês (dez/2026) elas vêm na folha do contador
+const gratifFora = (M, mk) => (M && M.gratifFora != null ? !!M.gratifFora : mk <= '2026-12');
+const folhaMes = (M, mk, fid) => ({ ...(((M && M.folha) || {})[fid] || {}), semGratif: gratifFora(M, mk) });
 const folhaProx = (Mp, fid) => { const fo = ((Mp && Mp.folha) || {})[fid] || {}; const { vaOff, ...resto } = fo; return { ...resto, vaFerias: fo.vaFerias != null ? fo.vaFerias : !!(Mp && Mp.vaFerias) }; };
 async function telaEquipe(mk) {
   const M = await mes(mk);
@@ -1089,7 +1092,7 @@ async function telaEquipe(mk) {
     const linhas = lista.map((f) => {
       const pf = ap.porFunc[f.id] || { T: 0, F: 0, J: 0, previstos: 0, presencaPct: 0, premioDiario: 0, bonus: 0, premioTotal: 0, elegivelBonus: false, dias: [] };
       const fo = (M.folha || {})[f.id] || {};
-      return { f, pf, fo, r: C.folhaFunc(f, pf, fo, S.cfg, mk, S.funcs) };
+      return { f, pf, fo, r: C.folhaFunc(f, pf, folhaMes(M, mk, f.id), S.cfg, mk, S.funcs) };
     });
     // VT do mês seguinte (pago junto no dia 1º)
     const mkProx = somaMes(mk, 1), Mp = await mes(mkProx), diaPg = C.diaPagamento(mk);
@@ -1109,6 +1112,7 @@ async function telaEquipe(mk) {
     const pagamento = `<section class="card pagamento"><h3>💵 Pagamento de ${dataBR(diaPg)}</h3>
       <p class="mini">No dia ${dataBR(diaPg)} vão juntos: o que foi <b>trabalhado em ${nM}</b> (premiação, extras, descontos) e o <b>adiantamento de ${nP}</b> (VT e VA${vaPorPix(Mp) ? ', os dois por PIX' : ' — VT por PIX e VA no cartão'}, pelos dias que cada um vai trabalhar em ${nP}).</p>
       ${temVA ? `<label class="chk va-chk"><input type="checkbox" data-vapix="${mkProx}" ${vaPorPix(Mp) ? 'checked' : ''} ${S.leitura ? 'disabled' : ''}> <b>VA de ${nP} pago por PIX</b>, somado no PIX do dia 1º <small>(desmarque quando o VA passar a ir no cartão de benefício)</small></label>` : ''}
+      <label class="chk va-chk"><input type="checkbox" data-gratif="${mk}" ${gratifFora(M, mk) ? '' : 'checked'} ${S.leitura ? 'disabled' : ''}> <b>Incluir as gratificações fixas no PIX</b> (caixa, insalubridade…) <small>${gratifFora(M, mk) ? `Desmarcado: neste pagamento elas ficam de fora (vêm na folha do contador).` : 'Marcado: entram como extras no PIX do dia 1º.'}</small></label>
       <div class="va-chk corte-chk"><label>Premiação de ${nM} contada até <input type="date" data-premioate="${mk}" value="${(ap.corte && ap.corte.ate) || ''}" min="${mk}-01" max="${mk}-${C.pad(C.diasNoMes(mk))}" ${S.leitura ? 'disabled' : ''}></label> ${M.premioAte ? `<button class="btn link mini" data-act="premioAteLimpa" data-mk="${mk}">voltar ao automático</button>` : ap.corte && ap.corte.ate ? '<small>(automático: último dia com lavagens lançadas)</small>' : ''}
         <small>${ap.corte && ap.corte.ate ? `Os dias depois de ${dataBR(ap.corte.ate).slice(0, 5)} e o bônus mensal de ${nM} entram no pagamento de ${dataBR(C.diaPagamento(mkProx))}.` : `${nM} inteiro: todos os dias de trabalho do mês estão lançados. Se faltar lançar algum dia, o app conta até o último dia com lavagens e o restante (com o bônus mensal) entra no pagamento seguinte.`}${ap.corte && ap.corte.anterior ? ` Este pagamento já inclui os dias de ${nomeMes(ap.corte.mkA).split(' ')[0]} depois de ${dataBR(ap.corte.anterior).slice(0, 5)}.` : ''}</small></div>
       ${temVA && linhas.some((l) => C.diasFeriasNoMes(l.f, mkProx)) ? `<label class="chk va-chk"><input type="checkbox" data-vaferias="${mkProx}" ${Mp.vaFerias ? 'checked' : ''} ${S.leitura ? 'disabled' : ''}> <b>Pagar VA também nos dias de férias</b> em ${nP} <small>(a CCT só obriga pelos dias trabalhados; marcado, quem tira férias recebe o VA dos dias em que trabalharia. Dá para marcar ou desmarcar por pessoa na coluna VA)</small></label>` : ''}
@@ -1123,6 +1127,7 @@ async function telaEquipe(mk) {
       <tr class="tot"><td>Total</td><td>${brl(somaP((l) => l.r.premio))}</td><td>${brl(somaP((l) => l.r.extras))}</td><td>${somaP((l) => l.r.descontos) ? '−' + brl(somaP((l) => l.r.descontos)) : '—'}</td><td></td><td>${brl(somaP((l) => l.vtProx.vtLiq))}</td>${temVA ? `<td>${brl(somaP((l) => l.vtProx.va))}</td>` : ''}<td><b>${brl(somaP(pixDia1))}</b></td></tr>
       </tbody></table></div>
       <p class="mini">Os dias de ${nP} contam sábados, folgas trabalhadas e feriados com horário de sábado; não contam férias, folgas e dias fechados. Mudou o calendário ou as férias, muda aqui. Salários de ${nM} (${brl(somaP((l) => l.r.salario))}) são pagos à parte.</p>
+      <p class="mini">Ao gerar o PDF para o financeiro, cada funcionário passa a ver no app o demonstrativo do que vai receber (em "Meus pagamentos", e em destaque no dia do pagamento).</p>
       <div class="linha"><a class="btn pdfbtn" href="#/pagtopdf/${mk}">📄 PDF para o financeiro (com PIX)</a></div></section>`;
     folha = pagamento + resumo + linhas.map(({ f, pf, fo, r }) => {
       const motivo = !ap.regraNova ? 'regra antiga: sem bônus' : !fm ? 'equipe abaixo da meta mensal' : (pf.elegivelBonus ? `meta mensal ${fm.nivel}` : `presença ${Math.round(pf.presencaPct * 100)}% < ${S.cfg.presencaMin}%`);
@@ -1473,7 +1478,7 @@ function incentivoHoje(M, ap) {
 function valoresFunc(f, mk, M, ap, Mp) {
   const pf = ap.porFunc[f.id] || { T: 0, F: 0, J: 0, previstos: 0, presencaPct: 0, premioDiario: 0, bonus: 0, premioTotal: 0, elegivelBonus: false };
   const fo = (M.folha || {})[f.id] || {};
-  const r = C.folhaFunc(f, pf, fo, S.cfg, mk, S.funcs);
+  const r = C.folhaFunc(f, pf, folhaMes(M, mk, f.id), S.cfg, mk, S.funcs);
   const mkProx = somaMes(mk, 1), vtProx = C.folhaFunc(f, null, folhaProx(Mp, f.id), S.cfg, mkProx, S.funcs);
   const prox = ap.regraNova ? (S.cfg.faixasMes || []).find((x) => x.min > ap.tot.contados) : null;
   return {
@@ -1498,8 +1503,8 @@ async function publicarPortais(silencioso) {
   }
   // histórico de pagamentos impressos (até 24 meses para trás)
   const pagos = [];
-  for (let i = 1, mk = somaMes(atual, -1); i <= 24 && mk >= '2026-01'; i++, mk = somaMes(mk, -1)) {
-    const M = i === 1 ? dados[mk].M : await mes(mk).catch(() => null);
+  for (let i = 0, mk = atual; i <= 24 && mk >= '2026-01'; i++, mk = somaMes(mk, -1)) {
+    const M = dados[mk] ? dados[mk].M : await mes(mk).catch(() => null);
     if (M && M.pagamentoPdf) pagos.push({ mk, pp: M.pagamentoPdf });
   }
   const nfWhats = ((await S.store.list('perfisNF').catch(() => [])).find((p) => p.whats) || {}).whats || '';
@@ -1841,15 +1846,22 @@ function ligarCalFunc(es) {
 }
 function tabPagto(pg) {
   const lin = (t, v, cls = '') => `<tr class="${cls}"><td>${t}</td><td class="r">${v}</td></tr>`;
-  return `<table class="tab"><tbody>
-    ${lin(`Premiação de ${nomeMes(pg.mk).split(' ')[0]}${pg.bonus ? `<small>diária ${brl(pg.diario)} + bônus ${brl(pg.bonus)}</small>` : ''}`, brl(pg.premio))}
+  const nM = nomeMes(pg.mk).split(' ')[0], nV = pg.mkVt ? nomeMes(pg.mkVt).split(' ')[0] : '';
+  const cab = (t) => `<tr class="grupo-pg"><td colspan="2">${t}</td></tr>`;
+  const vtBruto = pg.vtBruto != null ? pg.vtBruto : pg.vt;
+  return `<table class="tab demo-pg"><tbody>
+    ${cab(`Trabalhado em ${nM}`)}
+    ${lin(`Premiação da lavagem${pg.diasTrab ? `<small>${pg.diasTrab} dias trabalhados</small>` : ''}${pg.bonus ? `<small>diária ${brl(pg.diario)} + bônus da meta do mês ${brl(pg.bonus)}</small>` : ''}${pg.corte ? `<small>${esc(pg.corte)}</small>` : ''}`, brl(pg.premio))}
     ${(pg.extras || []).map((e) => lin(`+ ${esc(e.desc)}`, brl(e.valor))).join('')}
     ${(pg.descontos || []).map((e) => lin(`− ${esc(e.desc)}`, '−' + brl(e.valor))).join('')}
-    ${pg.mkVt ? lin(`VT de ${nomeMes(pg.mkVt).split(' ')[0]}<small>${pg.vtDias} dias × ${brl(pg.vtDia)}${pg.vtDesc ? ` − desconto ${brl(pg.vtDesc)}` : ''}</small>`, brl(pg.vt)) : ''}
-    ${pg.va && pg.vaPix ? lin(`VA de ${nomeMes(pg.mkVt).split(' ')[0]}<small>${pg.vaDias} dias</small>`, brl(pg.va)) : ''}
-    ${lin('<b>Total recebido</b>', `<b>${brl(pg.total)}</b>`, 'tot')}
-    ${pg.va && !pg.vaPix ? lin(`VA de ${nomeMes(pg.mkVt).split(' ')[0]} <small>no cartão de benefício · ${pg.vaDias} dias</small>`, brl(pg.va)) : ''}
-  </tbody></table><p class="mini">Pago por PIX${pg.va && !pg.vaPix ? ' (o VA vai no cartão)' : ''}. O salário é pago à parte.</p>`;
+    ${pg.mkVt ? cab(`Adiantado para ${nV}`) : ''}
+    ${pg.mkVt ? lin(`Vale-transporte<small>${pg.vtDias} dias de trabalho × ${brl(pg.vtDia)}</small>`, brl(vtBruto)) : ''}
+    ${pg.vtDesc ? lin('− Desconto do vale-transporte<small>até 6% do salário base</small>', '−' + brl(pg.vtDesc)) : ''}
+    ${pg.va && pg.vaPix ? lin(`Vale-alimentação<small>${pg.vaDias} dias${pg.vaFerDias ? ` (${pg.vaFerDias} de férias)` : ''}</small>`, brl(pg.va)) : ''}
+    ${lin('<b>Total no PIX</b>', `<b>${brl(pg.total)}</b>`, 'tot')}
+    ${pg.va && !pg.vaPix ? lin(`Vale-alimentação no cartão de benefício<small>${pg.vaDias} dias${pg.vaFerDias ? ` (${pg.vaFerDias} de férias)` : ''}</small>`, brl(pg.va)) : ''}
+  </tbody></table>
+  <p class="mini">Pago por PIX no dia ${dataBR(pg.diaPg)}${pg.va && !pg.vaPix ? '; o vale-alimentação vai no cartão' : ''}. O salário de ${nM}${pg.gratifFora ? ' e as gratificações (caixa, insalubridade)' : ''} vêm na folha de pagamento, à parte. Dúvidas: fale com o Alexandre.</p>`;
 }
 async function telaFuncionario(msg) {
   const pf = S.perfil, hoje = hojeISO();
@@ -1946,7 +1958,7 @@ async function telaFuncionario(msg) {
     ${blocoAmanha || blocoEscala ? `<section class="card"><h3>Minha escala</h3>${blocoAmanha}${blocoEscala}</section>` : ''}
     ${calFuncHTML(es, pf)}
     ${blocoComs}
-    ${pagamentos.length ? `<section class="card hist-pg"><h3>🧾 Meus pagamentos</h3>${pagamentos.map((pg) => `<details><summary><span>${dataBR(pg.diaPg)} · Premiação de ${nomeMes(pg.mk).split(' ')[0]}</span><b>${brl(pg.total)}</b></summary>${tabPagto(pg)}</details>`).join('')}<p class="mini">Toque em uma linha para ver os detalhes.</p></section>` : ''}
+    ${pagamentos.length ? `<section class="card hist-pg"><h3>🧾 Meus pagamentos</h3>${pagamentos.map((pg) => `<details><summary><span>${dataBR(pg.diaPg)}${pg.diaPg > hoje ? ' (a receber)' : ''} · Premiação de ${nomeMes(pg.mk).split(' ')[0]}</span><b>${brl(pg.total)}</b></summary>${tabPagto(pg)}</details>`).join('')}<p class="mini">Toque em uma linha para ver os detalhes.</p></section>` : ''}
     <details class="mini senha"><summary>Trocar minha senha</summary>
       <form id="fSenha" class="linha"><input type="password" name="senha" minlength="6" required autocomplete="new-password" placeholder="nova senha (6+)"><button class="btn">Trocar</button></form>
     </details>
@@ -4438,6 +4450,12 @@ $app.addEventListener('change', async (ev) => {
       else e[k] = num(el.value);
     }
     await salvarCfg(); status('Salvo ✓'); redesenhar(() => telaCCT()); return;
+  }
+  if (el.dataset.gratif) {
+    if (S.leitura) return;
+    const mk = el.dataset.gratif, M = await mes(mk); M.gratifFora = !el.checked;
+    M.folhaApp = true; salvarMes(mk); await gravarMes(mk).catch(() => {}); agendarPortal();
+    toast(el.checked ? 'Gratificações incluídas no PIX' : 'Gratificações fora do PIX deste pagamento'); redesenhar(() => telaEquipe(S.ctxEquipe)); return;
   }
   if (el.dataset.vapix) {
     if (S.leitura) return;
