@@ -1,5 +1,5 @@
-import * as E from './escala.js?v=2.58.0';
-import { aplicarReais } from './reais.js?v=2.58.0';
+import * as E from './escala.js?v=2.59.0';
+import { aplicarReais } from './reais.js?v=2.59.0';
 // Regras do Programa de Premiação da Lavagem (Regulamento, Cláusulas 1, 3 e 4)
 // e cálculos do mês. Funções puras: não acessam banco nem tela.
 
@@ -271,7 +271,7 @@ export function folhaFunc(f, pf, folha, cfg, mk, funcs) {
   const vt = r2(vtDias * vtDia);
   // VA: mesmos dias do VT; valor do mês cheio na ficha (ou o da CCT) ÷ dias de referência × dias trabalhados
   const pv = { ...VA_PADRAO, ...(((cfg || {}).cct) || {}) };
-  const temVa = mk && mk >= (cfg && cfg.vaDesde || VA_PADRAO.vaDesde) && f.semVa !== true;
+  const temVa = mk && mk >= (cfg && cfg.vaDesde || VA_PADRAO.vaDesde) && f.semVa !== true && !folha.vaOff;
   const vaDias = folha.vaDias != null ? Number(folha.vaDias) : vtDias;
   const vaMes = Number(f.vaMes) || Number(pv.va) || 0, vaBase = Number(pv.vaDiasBase) || 22;
   const va = temVa ? (folha.vaManual != null ? r2(folha.vaManual) : r2(vaMes / vaBase * vaDias)) : 0;

@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.58.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.58.0';
-import * as A from './analise.js?v=2.58.0';
-import * as V from './convenio.js?v=2.58.0';
-import * as K from './cct.js?v=2.58.0';
-import * as P from './ponto.js?v=2.58.0';
-import * as E from './escala.js?v=2.58.0';
-import * as CT from './contas.js?v=2.58.0';
-const PDFM = () => import('./pdfmini.js?v=2.58.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.58.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.58.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.58.0';
+import * as C from './calc.js?v=2.59.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.59.0';
+import * as A from './analise.js?v=2.59.0';
+import * as V from './convenio.js?v=2.59.0';
+import * as K from './cct.js?v=2.59.0';
+import * as P from './ponto.js?v=2.59.0';
+import * as E from './escala.js?v=2.59.0';
+import * as CT from './contas.js?v=2.59.0';
+const PDFM = () => import('./pdfmini.js?v=2.59.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.59.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.59.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.59.0';
 
-const VERSAO = '2.58.0';
+const VERSAO = '2.59.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -917,7 +917,7 @@ async function telaPagtoPdf(mk) {
   const lista = S.funcs.filter((f) => { const pf = ap.porFunc[f.id]; return C.ativoEm(f, `${mk}-15`) || (pf && (pf.T || pf.F || pf.J || pf.premioDiario)) || ((M.folha || {})[f.id]); }).sort((a, b) => a.nome.localeCompare(b.nome));
   const linhas = lista.map((f) => {
     const pf = ap.porFunc[f.id] || { T: 0, F: 0, J: 0, previstos: 0, presencaPct: 0, premioDiario: 0, bonus: 0, premioTotal: 0, elegivelBonus: false, dias: [] };
-    const fo = (M.folha || {})[f.id] || {}, r = C.folhaFunc(f, pf, fo, S.cfg, mk, S.funcs), vt = C.folhaFunc(f, null, (Mp.folha || {})[f.id], S.cfg, mkProx, S.funcs);
+    const fo = (M.folha || {})[f.id] || {}, r = C.folhaFunc(f, pf, fo, S.cfg, mk, S.funcs), vt = C.folhaFunc(f, null, folhaProx(Mp, f.id), S.cfg, mkProx, S.funcs);
     const det = [...(fo.extras || []).filter((e) => Number(e.valor)).map((e) => `+ ${e.desc || 'extra'} ${brl(e.valor)}`), ...(fo.descontos || []).filter((e) => Number(e.valor)).map((e) => `− ${e.desc || 'desconto'} ${brl(e.valor)}`)];
     const extras = [...(r.fixos || []).filter((x) => x.ativo && x.sinal === '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.extras || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Extra', valor: Number(e.valor) }))];
     const descontos = [...(r.fixos || []).filter((x) => x.ativo && x.sinal !== '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.descontos || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Desconto', valor: Number(e.valor) }))];
@@ -1026,6 +1026,8 @@ function fixosExplicados(f) {
     <tr class="tot"><td>Efeito no mês <small>acrescenta ${brl(mais)} · desconta ${brl(menos)}</small></td><td class="r ${liq < 0 ? 'neg' : 'pos'}"><b>${liq < 0 ? '−' : '+'} ${brl(Math.abs(liq))}</b></td><td></td></tr></tbody></table>
     <p class="mini">Valores de um mês cheio com o salário base de ${brl(sal)}. Entram todo mês na folha de ${esc((f.nome || '').split(' ')[0])} (na tela da Equipe dá para não lançar num mês). Bases pela CCT e pela lei: caixa 10% do salário (cl. 6ª); insalubridade 20% do salário mínimo nacional (cl. 9ª); VT até 6% do salário base, nunca mais que o VT do mês.</p>`;
 }
+// folha do mês seguinte (VT/VA adiantados) com a escolha de pagar ou não o VA: no mês todo (Mp.vaNao) ou por pessoa (vaOff)
+const folhaProx = (Mp, fid) => { const fo = ((Mp && Mp.folha) || {})[fid] || {}; return Mp && Mp.vaNao ? { ...fo, vaOff: true } : fo; };
 async function telaEquipe(mk) {
   const M = await mes(mk);
   const ap = C.apuraMes(mk, M, S.cfg, S.funcs);
@@ -1043,7 +1045,7 @@ async function telaEquipe(mk) {
     });
     // VT do mês seguinte (pago junto no dia 1º)
     const mkProx = somaMes(mk, 1), Mp = await mes(mkProx), diaPg = C.diaPagamento(mk);
-    for (const l of linhas) l.vtProx = C.folhaFunc(l.f, null, (Mp.folha || {})[l.f.id], S.cfg, mkProx, S.funcs);
+    for (const l of linhas) l.vtProx = C.folhaFunc(l.f, null, folhaProx(Mp, l.f.id), S.cfg, mkProx, S.funcs);
     const soma = (k) => C.r2(linhas.reduce((a, l) => a + l.r[k], 0));
     const nM = nomeMes(mk).split(' ')[0], nP = nomeMes(mkProx).split(' ')[0], diaPgAnt = `${mk}-01`;
     const resumo = `<section class="card"><h3>Folha de ${nM} <small>custo do mês${daPlanilha ? ' · valores vindos da planilha, todos editáveis abaixo' : ''}</small></h3>
@@ -1052,18 +1054,19 @@ async function telaEquipe(mk) {
       <tr class="tot"><td>Total</td><td>${brl(soma('salario'))}</td><td>${brl(soma('premio'))}</td><td>${brl(soma('extras'))}</td><td>${soma('descontos') ? '−' + brl(soma('descontos')) : '—'}</td><td>${brl(soma('total'))}</td><td>${brl(soma('vt'))}</td></tr>
       </tbody></table></div>
       <p class="mini">Custo de ${nM}: <b>${brl(C.r2(soma('total') + soma('vt')))}</b> (salários, premiação, extras e descontos de ${nM} + o VT de ${nM}, que foi pago adiantado em ${dataBR(diaPgAnt)}).</p></section>`;
-    const somaP = (fn) => C.r2(linhas.reduce((a, l) => a + fn(l), 0)), temVA = linhas.some((l) => l.vtProx.temVa);
+    const somaP = (fn) => C.r2(linhas.reduce((a, l) => a + fn(l), 0)), temVA = mkProx >= (S.cfg.vaDesde || C.VA_PADRAO.vaDesde);
     const origem = (l) => { const man = ((Mp.folha || {})[l.f.id] || {}).vtDias != null, esc2 = C.diasEscala(l.f, mkProx, S.cfg, S.funcs) != null, fer = C.diasFeriasNoMes(l.f, mkProx);
       return `${man ? `<span class="alerta">✎ dias digitados à mão</span> <button class="btn link mini" data-act="vtAuto" data-f="${l.f.id}" data-mk="${mkProx}">usar o calendário</button>` : esc2 ? 'dias pelo calendário' : '<span class="neg">sem escala: dias úteis</span>'}${fer ? ` · 🏖 ${fer} dias de férias em ${nP}` : ''}`; };
     const pagamento = `<section class="card pagamento"><h3>💵 Pagamento de ${dataBR(diaPg)}</h3>
       <p class="mini">No dia ${dataBR(diaPg)} vão juntos: o que foi <b>trabalhado em ${nM}</b> (premiação, extras, descontos) e o <b>adiantamento de ${nP}</b> (VT por PIX e VA no cartão, pelos dias que cada um vai trabalhar em ${nP}).</p>
+      ${temVA ? `<label class="chk va-chk"><input type="checkbox" data-vames="${mkProx}" ${Mp.vaNao ? '' : 'checked'} ${S.leitura ? 'disabled' : ''}> <b>Pagar VA de ${nP}</b> <small>(desmarque para não pagar VA neste mês; dá para desmarcar só de uma pessoa na coluna VA)</small></label>` : ''}
       <div class="rola"><table class="tab resumo-folha pg2"><thead>
         <tr class="grupo"><th></th><th colspan="3">Trabalhado em ${nM}</th><th colspan="${temVA ? 3 : 2}">Adiantado para ${nP}</th><th></th></tr>
         <tr><th>Nome</th><th>Premiação</th><th>Extras</th><th>Desc.</th><th>Dias em ${nP}</th><th>VT <small>PIX</small></th>${temVA ? '<th>VA <small>cartão</small></th>' : ''}<th>PIX no dia 1º</th></tr></thead><tbody>
       ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b><small>${origem(l)}</small></td><td>${brl(l.r.premio)}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td>
         <td class="adi"><input class="mini-in" inputmode="numeric" data-folha-prox="${l.f.id}" value="${l.vtProx.vtDias}" title="dias de trabalho em ${nomeMes(mkProx)} (VT e VA)"></td>
         <td class="adi">${brl(l.vtProx.vt)}<small>${l.vtProx.vtDias} × ${brl(l.vtProx.vtDia)}</small></td>
-        ${temVA ? `<td class="adi">${l.vtProx.temVa ? brl(l.vtProx.va) : '—'}</td>` : ''}
+        ${temVA ? `<td class="adi"><label class="chk"><input type="checkbox" data-vaoff="${l.f.id}" data-mk="${mkProx}" ${l.vtProx.temVa ? 'checked' : ''} ${S.leitura || Mp.vaNao || l.f.semVa ? 'disabled' : ''}> ${l.vtProx.temVa ? brl(l.vtProx.va) : '<span class="mini">não paga</span>'}</label>${l.f.semVa ? '<small>sem VA no cadastro</small>' : ''}</td>` : ''}
         <td><b>${brl(C.r2(l.r.variavel + l.vtProx.vt))}</b></td></tr>`).join('')}
       <tr class="tot"><td>Total</td><td>${brl(somaP((l) => l.r.premio))}</td><td>${brl(somaP((l) => l.r.extras))}</td><td>${somaP((l) => l.r.descontos) ? '−' + brl(somaP((l) => l.r.descontos)) : '—'}</td><td></td><td>${brl(somaP((l) => l.vtProx.vt))}</td>${temVA ? `<td>${brl(somaP((l) => l.vtProx.va))}</td>` : ''}<td><b>${brl(somaP((l) => l.r.variavel + l.vtProx.vt))}</b></td></tr>
       </tbody></table></div>
@@ -1419,7 +1422,7 @@ function valoresFunc(f, mk, M, ap, Mp) {
   const pf = ap.porFunc[f.id] || { T: 0, F: 0, J: 0, previstos: 0, presencaPct: 0, premioDiario: 0, bonus: 0, premioTotal: 0, elegivelBonus: false };
   const fo = (M.folha || {})[f.id] || {};
   const r = C.folhaFunc(f, pf, fo, S.cfg, mk, S.funcs);
-  const mkProx = somaMes(mk, 1), vtProx = C.folhaFunc(f, null, (Mp.folha || {})[f.id], S.cfg, mkProx, S.funcs);
+  const mkProx = somaMes(mk, 1), vtProx = C.folhaFunc(f, null, folhaProx(Mp, f.id), S.cfg, mkProx, S.funcs);
   const prox = ap.regraNova ? (S.cfg.faixasMes || []).find((x) => x.min > ap.tot.contados) : null;
   return {
     salario: r.salario, diasTrab: r.diasTrab, premio: r.premio, premioDiario: C.r2(pf.premioDiario || 0), bonus: C.r2(pf.bonus || 0),
@@ -4342,6 +4345,14 @@ $app.addEventListener('change', async (ev) => {
       else e[k] = num(el.value);
     }
     await salvarCfg(); status('Salvo ✓'); redesenhar(() => telaCCT()); return;
+  }
+  if (el.dataset.vames || el.dataset.vaoff) {
+    if (S.leitura) return;
+    const mkP = el.dataset.vames || el.dataset.mk, Mp = await mes(mkP);
+    if (el.dataset.vames) { if (el.checked) delete Mp.vaNao; else Mp.vaNao = true; }
+    else { Mp.folha = Mp.folha || {}; const fo = Mp.folha[el.dataset.vaoff] = Mp.folha[el.dataset.vaoff] || {}; if (el.checked) delete fo.vaOff; else fo.vaOff = true; }
+    Mp.folhaApp = true; salvarMes(mkP); await gravarMes(mkP).catch(() => {}); agendarPortal();
+    toast(el.dataset.vames ? (el.checked ? `VA de ${nomeMes(mkP).split(' ')[0]} será pago` : `Sem VA em ${nomeMes(mkP).split(' ')[0]}`) : 'Salvo'); redesenhar(() => telaEquipe(S.ctxEquipe)); return;
   }
   if (el.dataset.fixobase) {
     const f = S.funcs.find((x) => x.id === el.dataset.fixobase); if (!f || S.leitura) return;

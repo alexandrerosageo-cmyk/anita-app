@@ -550,3 +550,4 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 
 .fixos-exp td small { display: block; color: #666; font-weight: 400; }
 .fixos-exp .mini-sel { font-size: .75rem; margin-top: .2rem; }
+.va-chk { display: block; margin: .4rem 0; padding: .4rem .6rem; background: #fff8e6; border-radius: 6px; }
