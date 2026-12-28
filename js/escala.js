@@ -156,17 +156,59 @@ export function conferirSemana(p, segunda, ctx) {
   return { total, dias, avisos, limite: lim.semana };
 }
 
-// rodízio do ano: distribui os sábados entre as pessoas escolhidas, em ordem, N por sábado
-export function gerarRodizio(ano, ids, porSabado = 1, desde = '0000', fechados = {}) {
-  const out = {}; let i = 0;
+// rodízio do ano: distribui os sábados entre as pessoas escolhidas, N por sábado.
+// Considera as férias (e admissão/desligamento): quem está fora naquele sábado não entra, e o sábado vai para
+// quem tem menos sábados até ali, de preferência da mesma função (um atendente e um lavador por sábado).
+const disponivel = (p, iso) => p && !feriasEm(p, iso) && !(p.admissao && iso < p.admissao) && !(p.desligamento && iso > p.desligamento);
+export function gerarRodizio(ano, ids, porSabado = 1, desde = '0000', fechados = {}, pessoas = [], jaFeitos = {}) {
+  const out = {};
   if (!ids.length) return out;
+  const pes = Object.fromEntries(ids.map((id) => [id, pessoas.find((p) => p.id === id) || { id }]));
+  const funcao = (id) => (pes[id].funcao || 'lavador');
+  const grupos = []; for (const id of ids) { const g = grupos.find((x) => x.f === funcao(id)); if (g) g.ids.push(id); else grupos.push({ f: funcao(id), ids: [id] }); }
+  // jaFeitos: sábados que cada um já trabalhou no ano antes de 'desde' (para reorganizar o resto do ano com justiça)
+  const cont = Object.fromEntries(ids.map((id) => [id, jaFeitos[id] || 0])), ultimo = Object.fromEntries(ids.map((id, i) => [id, -1000 + i]));
+  let n = 0;
   for (const sab of sabadosDoAno(ano)) {
     if (sab < desde || fechados[sab]) continue;
-    const n = Math.min(porSabado, ids.length), quem = [];
-    for (let k = 0; k < n; k++) quem.push(ids[(i + k) % ids.length]);
-    out[sab] = quem; i += n;
+    const livres = ids.filter((id) => !pes[id].ferias || disponivel(pes[id], sab));
+    const quem = [], vez = Math.min(porSabado, livres.length);
+    const melhor = (lista) => lista.filter((id) => !quem.includes(id)).sort((x, y) => cont[x] - cont[y] || ultimo[x] - ultimo[y])[0];
+    for (let k = 0; k < vez; k++) {
+      const g = grupos[k % grupos.length];
+      const id = melhor(livres.filter((x) => g.ids.includes(x))) || melhor(livres);
+      if (!id) break;
+      quem.push(id); cont[id]++; ultimo[id] = n;
+    }
+    out[sab] = quem; n++;
   }
   return out;
+}
+// troca, nos sábados já marcados, quem estiver de férias por alguém livre (mesma função, quem tem menos sábados no ano)
+export function ajustarFerias(sabados, pessoas, desde = '0000') {
+  const novo = { ...sabados }, trocas = [];
+  const conta = (id, ano) => Object.entries(novo).filter(([s, l]) => s.startsWith(ano) && l.includes(id)).length;
+  for (const sab of Object.keys(novo).sort()) {
+    if (sab < desde) continue;
+    let lista = [...novo[sab]];
+    for (const id of [...lista]) {
+      const p = pessoas.find((x) => x.id === id);
+      if (!p || disponivel(p, sab)) continue;
+      const cand = pessoas.filter((o) => !lista.includes(o.id) && disponivel(o, sab) && (o.atende === p.atende))
+        .sort((x, y) => conta(x.id, sab.slice(0, 4)) - conta(y.id, sab.slice(0, 4)));
+      const sub = cand[0];
+      lista = lista.filter((x) => x !== id); if (sub) lista.push(sub.id);
+      trocas.push({ sab, sai: id, entra: sub ? sub.id : null });
+      novo[sab] = lista;
+    }
+  }
+  return { sabados: novo, trocas };
+}
+// sábados marcados com alguém que estará de férias
+export function conflitosFerias(sabados, pessoas, desde = '0000') {
+  const out = [];
+  for (const [sab, l] of Object.entries(sabados || {})) if (sab >= desde) for (const id of l) { const p = pessoas.find((x) => x.id === id); if (p && !disponivel(p, sab)) out.push({ sab, id }); }
+  return out.sort((a, b) => a.sab.localeCompare(b.sab));
 }
 
 // calendário de turnos de uma pessoa entre duas datas (publicado no app do funcionário e usado no ponto)

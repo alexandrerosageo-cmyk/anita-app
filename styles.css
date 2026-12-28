@@ -505,3 +505,22 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .btn.mini-f { font-size: .75rem; padding: .35rem .6rem; }
 .tab s { color: var(--suave); }
 .tab .alerta { color: #9a4b00; font-weight: 600; }
+
+/* calendário visual da escala */
+.alerta-card { border: 2px solid #f0a91b; background: #fff8e6; }
+.chip.ferias { opacity: .55; text-decoration: line-through; }
+.cal-leg { display: flex; flex-wrap: wrap; gap: .4rem .8rem; margin: .5rem 0; font-size: .85rem; align-items: center; }
+.cal-p { display: inline-block; color: #fff; border-radius: 4px; padding: 0 .22rem; font-size: .62rem; font-weight: 700; line-height: 1.35; margin: .05rem; }
+.cal-p.fer { background: #fff4d6; color: #a16207; }
+.cal-sem, .cal-grade { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal-sem span { text-align: center; font-size: .72rem; color: #666; font-weight: 700; }
+.cal-d { min-height: 4.4rem; border: 1px solid #dde3ea; border-radius: 6px; background: #fff; padding: .15rem; text-align: left; font: inherit; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0; cursor: pointer; color: inherit; overflow: hidden; }
+.cal-d b { width: 100%; font-size: .75rem; }
+.cal-d.vazio { border: 0; background: none; }
+.cal-d.domingo, .cal-d.fechado { background: #eef0f3; color: #999; }
+.cal-d.fechado i { font-size: .6rem; }
+.cal-d.sab { background: #fff8e6; }
+.cal-d.alerta { border: 2px solid #d33; }
+.cal-d.sel { outline: 3px solid #1d5fa8; }
+.cal-lin { margin: .25rem 0; }
+.cal-lin .cal-p { font-size: .8rem; padding: .05rem .4rem; }
