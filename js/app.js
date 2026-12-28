@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.54.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.54.0';
-import * as A from './analise.js?v=2.54.0';
-import * as V from './convenio.js?v=2.54.0';
-import * as K from './cct.js?v=2.54.0';
-import * as P from './ponto.js?v=2.54.0';
-import * as E from './escala.js?v=2.54.0';
-import * as CT from './contas.js?v=2.54.0';
-const PDFM = () => import('./pdfmini.js?v=2.54.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.54.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.54.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.54.0';
+import * as C from './calc.js?v=2.55.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.55.0';
+import * as A from './analise.js?v=2.55.0';
+import * as V from './convenio.js?v=2.55.0';
+import * as K from './cct.js?v=2.55.0';
+import * as P from './ponto.js?v=2.55.0';
+import * as E from './escala.js?v=2.55.0';
+import * as CT from './contas.js?v=2.55.0';
+const PDFM = () => import('./pdfmini.js?v=2.55.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.55.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.55.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.55.0';
 
-const VERSAO = '2.54.0';
+const VERSAO = '2.55.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1445,6 +1445,22 @@ function escalaParaFunc(f) {
   for (const mk of mks) out.meses[mk] = E.sabadosDoAno(Number(mk.slice(0, 4))).filter((sb) => sb.startsWith(mk)).map((sb) => ({ sab: sb, fechado: !!ctx.fechados[sb], nomes: (ctx.sabados[sb] || []).map(nomeCurto), eu: E.trabalhaSabado(f.id, sb, ctx.sabados) }));
   const p = ctx.pessoas.find((x) => x.id === f.id);
   if (p) for (let iso = hoje; iso <= E.addDias(hoje, 62); iso = E.addDias(iso, 1)) if (E.folgaAposSabado(p, iso, ctx)) out.folgas.push(iso);
+  // calendário da equipe: em cada dia, o que ele faz (com horário) e só o primeiro nome dos colegas que trabalham ou estão de férias
+  out.cal = { meses: [mkDe(hoje), somaMes(mkDe(hoje), 1)], dias: {} };
+  for (const mk of out.cal.meses) {
+    const [y, m] = mk.split('-').map(Number);
+    for (let d = 1; d <= new Date(y, m, 0).getDate(); d++) {
+      const iso = `${mk}-${C.pad(d)}`, x = diaEscala(iso, ctx);
+      if (x.tipo !== 'aberto') { out.cal.dias[iso] = { t: x.tipo === 'fechado' ? 'f' : 'd' }; continue; }
+      const meu = x.trab.find((t) => t.p.id === f.id), fer = (x.ferias || []).some((q) => q.id === f.id);
+      out.cal.dias[iso] = {
+        t: 'a', esp: x.esp ? 1 : 0, sab: new Date(iso + 'T12:00').getDay() === 6 ? 1 : 0,
+        eu: meu ? { e: E.mh(meu.t.e), s: E.mh(meu.t.s), ft: meu.motivo === 'folga trabalhada' ? 1 : 0 } : fer ? 'ferias' : 'folga',
+        o: x.trab.filter((t) => t.p.id !== f.id).map((t) => nomeCurto(t.p.id)),
+        fe: (x.ferias || []).filter((q) => q.id !== f.id).map((q) => nomeCurto(q.id)),
+      };
+    }
+  }
   return out;
 }
 // banco de horas do mês: saldo (trabalhado − previsto) dos dias com marcação que não foram pagos como extra
@@ -1680,6 +1696,41 @@ async function iniciarFuncionario(perfil) {
   if (perfil.nf) S.nfVigiaStatus = 'emitida';
   if (perfil.nf) vigiarNF('anita.nfVistosFunc', (n) => n.status === 'emitida', () => telaFuncionario(), (k) => (k === 1 ? 'Nota fiscal pronta' : `${k} notas fiscais prontas`), 'Abra o app do Anita para enviar ao cliente.');
 }
+// calendário visual no app do funcionário: os dias dele coloridos, os colegas em cinza
+function calFuncHTML(es, pf) {
+  const c = es && es.cal; if (!c || !c.dias) return '';
+  const hoje = hojeISO();
+  const mesHTML = (m) => {
+    const [y, mm] = m.split('-').map(Number), n = new Date(y, mm, 0).getDate(), pri = new Date(y, mm - 1, 1).getDay();
+    let cels = ''; for (let i = 0; i < pri; i++) cels += '<div class="cal-d vazio"></div>';
+    for (let d = 1; d <= n; d++) {
+      const iso = `${m}-${C.pad(d)}`, x = c.dias[iso] || { t: 'd' };
+      const eu = x.eu && typeof x.eu === 'object', cls = x.t === 'd' ? 'domingo' : x.t === 'f' ? 'fechado' : `${eu ? 'meu' : x.eu === 'ferias' ? 'minhasferias' : 'minhafolga'} ${x.esp ? 'esp' : ''}`;
+      const corpo = x.t === 'd' ? '' : x.t === 'f' ? '<i>fechado</i>'
+        : (eu ? `<span class="cal-eu">${x.eu.e}${x.eu.ft ? '★' : ''}</span>` : x.eu === 'ferias' ? '<span class="cal-eu fer">🏖</span>' : '<span class="cal-eu folga">folga</span>')
+          + (x.o || []).map((nm) => `<span class="cal-p cinza">${esc(String(nm).slice(0, 3))}</span>`).join('');
+      cels += `<button type="button" class="cal-d ${cls} ${iso === hoje ? 'hoje' : ''}" data-cf="${iso}"><b>${d}</b>${corpo}</button>`;
+    }
+    return `<h4>${nomeMes(m)}</h4><div class="cal-sem">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((x) => `<span>${x}</span>`).join('')}</div><div class="cal-grade">${cels}</div>`;
+  };
+  return `<section class="card calf"><details ${S.calFAberto ? 'open' : ''}><summary><h3 style="display:inline">📅 Calendário da equipe</h3></summary>
+    <p class="mini">Em cor, os seus dias de trabalho (com o horário de entrada); em cinza, os colegas que trabalham no dia. ★ = trabalha na folga porque alguém está de férias. Toque num dia para ver os detalhes.</p>
+    <div id="calFDet" class="cal-det mini"></div>
+    ${c.meses.map(mesHTML).join('')}</details></section>`;
+}
+function ligarCalFunc(es) {
+  const c = es && es.cal; if (!c) return;
+  const det = document.getElementById('calFDet'), dt = document.querySelector('.calf details');
+  if (dt) dt.ontoggle = () => { S.calFAberto = dt.open; };
+  document.querySelectorAll('[data-cf]').forEach((b) => b.onclick = () => {
+    const iso = b.dataset.cf, x = c.dias[iso] || { t: 'd' }, nd = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(iso + 'T12:00').getDay()];
+    document.querySelectorAll('.calf .cal-d.sel').forEach((e) => e.classList.remove('sel')); b.classList.add('sel');
+    if (!det) return;
+    if (x.t !== 'a') { det.innerHTML = `<b>${nd} ${dataBR(iso)}</b>: ${x.t === 'f' ? 'não abrimos' : 'fechado'}`; return; }
+    const eu = x.eu && typeof x.eu === 'object' ? `você trabalha <b>${x.eu.e}–${x.eu.s}</b>${x.eu.ft ? ' (na sua folga: alguém está de férias; as horas vão para o banco ou são pagas como extra)' : ''}` : x.eu === 'ferias' ? 'você está de <b>férias</b> 🏖' : 'sua <b>folga</b>';
+    det.innerHTML = `<b>${nd} ${dataBR(iso)}</b>${x.esp ? ' · horário de sábado / feriado' : ''}: ${eu}.<br>${(x.o || []).length ? `Trabalham também: ${x.o.map(esc).join(', ')}.` : 'Nenhum colega escalado.'}${(x.fe || []).length ? ` De férias: ${x.fe.map(esc).join(', ')}.` : ''}`;
+  });
+}
 function tabPagto(pg) {
   const lin = (t, v, cls = '') => `<tr class="${cls}"><td>${t}</td><td class="r">${v}</td></tr>`;
   return `<table class="tab"><tbody>
@@ -1784,6 +1835,7 @@ async function telaFuncionario(msg) {
     ${pf.compras ? blocoComprasFunc(compras, portal) : ''}
     <section class="card">${comissao}</section>
     ${blocoAmanha || blocoEscala ? `<section class="card"><h3>Minha escala</h3>${blocoAmanha}${blocoEscala}</section>` : ''}
+    ${calFuncHTML(es, pf)}
     ${blocoComs}
     ${pagamentos.length ? `<section class="card hist-pg"><h3>🧾 Meus pagamentos</h3>${pagamentos.map((pg) => `<details><summary><span>${dataBR(pg.diaPg)} · Premiação de ${nomeMes(pg.mk).split(' ')[0]}</span><b>${brl(pg.total)}</b></summary>${tabPagto(pg)}</details>`).join('')}<p class="mini">Toque em uma linha para ver os detalhes.</p></section>` : ''}
     <details class="mini senha"><summary>Trocar minha senha</summary>
@@ -1792,6 +1844,7 @@ async function telaFuncionario(msg) {
   </main>`;
   if (pf.nf) ligarNFFunc(nfs, portal);
   if (pf.compras) ligarComprasFunc();
+  ligarCalFunc(es);
   if (pf.caixa) ligarCaixaFunc();
   const fs = document.getElementById('fSenha');
   if (fs) fs.onsubmit = async (ev) => {

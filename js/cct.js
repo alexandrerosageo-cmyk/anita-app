@@ -1,5 +1,5 @@
 // Comparativo "como pagamos hoje" x "regra nova" (CCT 2026/2027 SINDEPARK/SITRAMICO-RS + regulamento novo de premiação)
-import { r2 } from './calc.js?v=2.54.0';
+import { r2 } from './calc.js?v=2.55.0';
 
 export const CCT_PADRAO = {
   minimo: 1621,            // salário mínimo nacional 2026 (Decreto 12.797/2025) — base da insalubridade

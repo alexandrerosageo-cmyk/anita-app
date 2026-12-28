@@ -529,3 +529,13 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .cal-d.esp { background: #fdebd3; }
 .cal-esp { width: 100%; font-size: .55rem; color: #a16207; }
 .cal-ops { margin: .3rem 0; }
+
+.calf summary { cursor: pointer; }
+.calf h4 { margin: .6rem 0 .2rem; }
+.cal-d.meu { background: #dbeafe; border-color: #1d5fa8; }
+.cal-d.minhafolga, .cal-d.minhasferias { background: #f6f7f9; }
+.cal-d.hoje b { text-decoration: underline; }
+.cal-eu { width: 100%; font-size: .62rem; font-weight: 700; color: #1d5fa8; }
+.cal-eu.folga { color: #888; font-weight: 400; }
+.cal-p.cinza { background: #c4c9d0; color: #fff; }
+#calFDet:empty { display: none; }
