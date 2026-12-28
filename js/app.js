@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.67.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.67.0';
-import * as A from './analise.js?v=2.67.0';
-import * as V from './convenio.js?v=2.67.0';
-import * as K from './cct.js?v=2.67.0';
-import * as P from './ponto.js?v=2.67.0';
-import * as E from './escala.js?v=2.67.0';
-import * as CT from './contas.js?v=2.67.0';
-const PDFM = () => import('./pdfmini.js?v=2.67.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.67.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.67.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.67.0';
+import * as C from './calc.js?v=2.68.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.68.0';
+import * as A from './analise.js?v=2.68.0';
+import * as V from './convenio.js?v=2.68.0';
+import * as K from './cct.js?v=2.68.0';
+import * as P from './ponto.js?v=2.68.0';
+import * as E from './escala.js?v=2.68.0';
+import * as CT from './contas.js?v=2.68.0';
+const PDFM = () => import('./pdfmini.js?v=2.68.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.68.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.68.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.68.0';
 
-const VERSAO = '2.67.0';
+const VERSAO = '2.68.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1340,6 +1340,11 @@ service cloud.firestore {
     match /perfisNF/{email} {
       allow read: if request.auth != null && request.auth.token.email == email;
     }
+    match /avisosFerias/{id} {
+      allow read: if admin() || perfilNF();
+      allow create, delete: if admin();
+      allow update: if admin() || (perfilNF() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['encaminhado', 'encaminhadoEm', 'encaminhadoPor']));
+    }
     match /nfs/{id} {
       allow read: if podeNF() || perfilNF();
       allow create: if podeNF()
@@ -1684,10 +1689,45 @@ async function definirExtra(fid, dia, min) {
   M.folhaApp = true; salvarMes(mk); await gravarMes(mk).catch(() => {});
   status('Salvo ✓'); redesenhar(() => telaPontoEquipe(S.ctxPonto));
 }
+// ---------- avisos de férias para o administrativo/financeiro (perfil NF), que encaminha ao contador ----------
+// avisosFerias/{fid}_{vid}: { fid, nome, ini, fim, dias, cobre, obs, atualizado, encaminhado, encaminhadoEm, encaminhadoPor, cancelado }
+async function syncAvisosFerias() {
+  if (S.leitura || S.fin || !S.store || !S.store.list) return;
+  let atuais = []; try { atuais = await S.store.list('avisosFerias'); } catch (e) { return; }
+  const porId = Object.fromEntries(atuais.map((a) => [a.id, a])), vistos = new Set(), hoje = hojeISO();
+  for (const f of S.funcs) for (const v of f.ferias || []) {
+    if (!v.ini || !v.fim || v.fim < E.addDias(hoje, -60)) continue;
+    const id = `${f.id}_${v.id}`, cobre = v.cobre ? ((S.funcs.find((x) => x.id === v.cobre) || {}).nome || '').split(' ')[0] : '';
+    const dados = { fid: f.id, nome: f.nome, ini: v.ini, fim: v.fim, dias: E.diasEntre(v.ini, v.fim), cobre, obs: v.obs || '' };
+    vistos.add(id); const a = porId[id];
+    const mudou = !a || a.cancelado || a.ini !== dados.ini || a.fim !== dados.fim;
+    if (mudou) await S.store.set('avisosFerias', id, { ...dados, atualizado: new Date().toISOString(), alterado: !!a, encaminhado: false, encaminhadoEm: null, encaminhadoPor: null, cancelado: false }).catch(() => {});
+    else if (a.cobre !== dados.cobre || a.obs !== dados.obs || a.nome !== dados.nome) await S.store.set('avisosFerias', id, { ...a, ...dados }).catch(() => {});
+  }
+  for (const a of atuais) if (!vistos.has(a.id) && !a.cancelado && a.fim >= hoje) await S.store.set('avisosFerias', a.id, { ...a, cancelado: true, encaminhado: false, encaminhadoEm: null, encaminhadoPor: null, atualizado: new Date().toISOString() }).catch(() => {});
+}
+function textoAvisoFerias(a) {
+  return `Férias - Anita Parking\nFuncionário: ${a.nome}\nPeríodo: ${dataBR(a.ini)} a ${dataBR(a.fim)} (${a.dias} dias)${a.obs ? `\nObs.: ${a.obs}` : ''}${a.cancelado ? '\nATENÇÃO: estas férias foram CANCELADAS.' : a.alterado ? '\n(período alterado)' : ''}`;
+}
+function blocoAvisosFerias(avisos) {
+  const hoje = hojeISO(), lista = avisos.filter((a) => (a.fim >= E.addDias(hoje, -15)) && !(a.cancelado && a.encaminhado)).sort((a, b) => (a.ini < b.ini ? -1 : 1));
+  if (!lista.length) return '';
+  const pend = lista.filter((a) => !a.encaminhado).length;
+  return `<section class="card fer-avisos"><h3>🏖 Férias da equipe ${pend ? `<em class="badge">${pend} para encaminhar</em>` : ''}</h3>
+    <p class="mini">Encaminhe ao contador cada período de férias (ou mudança) e marque como encaminhado.</p>
+    ${lista.map((a) => `<div class="fer-aviso ${a.encaminhado ? 'ok' : ''} ${a.cancelado ? 'cancel' : ''}"><div><b>${esc(a.nome)}</b> · ${dataBR(a.ini)} a ${dataBR(a.fim)} <small>(${a.dias} dias)</small>${a.cancelado ? ' <b class="neg">CANCELADAS</b>' : a.alterado && !a.encaminhado ? ' <b class="alerta">período alterado</b>' : ''}${a.obs ? `<small>${esc(a.obs)}</small>` : ''}
+      <small>${a.encaminhado ? `✅ encaminhado ao contador${a.encaminhadoEm ? ` em ${dataBR(String(a.encaminhadoEm).slice(0, 10))}` : ''}${a.encaminhadoPor ? ` por ${esc(a.encaminhadoPor)}` : ''}` : '⏳ ainda não encaminhado'}</small></div>
+      <div class="linha"><button class="btn link mini" data-act="ferCopiar" data-id="${a.id}">📋 Copiar texto</button>${a.encaminhado ? `<button class="btn link mini" data-act="ferEnc" data-id="${a.id}" data-v="0">desfazer</button>` : `<button class="btn mini" data-act="ferEnc" data-id="${a.id}" data-v="1">✅ Encaminhei ao contador</button>`}</div></div>`).join('')}
+  </section>`;
+}
 let timerPortal = null;
 // ao abrir o app geral, o administrador atualiza o app dos funcionários (serviços, escala, comunicados…)
-function atualizarPortaisAoAbrir() { if (!S.leitura && !S.fin) setTimeout(() => publicarPortais(true).catch(() => {}), 4000); }
-function agendarPortal() { if (!S.acessos || !S.acessos.length) return; clearTimeout(timerPortal); timerPortal = setTimeout(() => publicarPortais(true).catch(() => {}), 4000); }
+function atualizarPortaisAoAbrir() { if (!S.leitura && !S.fin) setTimeout(() => { publicarPortais(true).catch(() => {}); syncAvisosFerias().catch(() => {}); }, 4000); }
+let timerAvFer = null;
+function agendarPortal() {
+  clearTimeout(timerAvFer); timerAvFer = setTimeout(() => syncAvisosFerias().catch(() => {}), 3000);
+  if (!S.acessos || !S.acessos.length) return; clearTimeout(timerPortal); timerPortal = setTimeout(() => publicarPortais(true).catch(() => {}), 4000);
+}
 
 // ----- tela do administrador: #/ponto/AAAA-MM -----
 const extraDoDia = (M, fid, dia) => ((((M.folha || {})[fid] || {}).extras) || []).find((e) => e.ponto === dia) || null;
@@ -2488,6 +2528,8 @@ async function telaNF() {
   let coms = [];
   try { coms = (await S.store.comunicadosPublicados()).map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao || '', criado: c.criado, publicadoEm: c.publicadoEm || c.criado, partes: c.partes, nomeArq: c.nomeArq })).sort((a, b) => (a.publicadoEm < b.publicadoEm ? 1 : -1)); } catch (e) { /* regras ainda não publicadas */ }
   const { naoLidos, blocoComsNovos, blocoComs } = blocosComunicados(coms, 'no topo');
+  let avFer = []; try { avFer = await S.store.list('avisosFerias'); } catch (e) { /* regras ainda não publicadas */ }
+  S.avFerCache = avFer;
   const cardPend = (n) => `<div class="card nf-emitir"><div class="nf-cab"><b>${nfTitulo(n)}</b><span>${brl(n.valor)}</span></div>
     ${nfDetalhe(n)}
     <form class="fEmitir" data-id="${n.id}">
@@ -2505,6 +2547,7 @@ async function telaNF() {
     ${abasNF('pendentes')}
     ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}
     ${blocoComsNovos}
+    ${blocoAvisosFerias(avFer)}
     ${S.nfAviso || ''}
     <div class="abas-nf"><a href="#/pendentes" class="${aba === 'pendentes' ? 'ativo' : ''}">A emitir <em>${pend.length}</em></a><a href="#/emitidas" class="${aba === 'emitidas' ? 'ativo' : ''}">Emitidas</a></div>
     ${aba === 'pendentes' ? (pend.length ? pend.map(cardPend).join('') : '<section class="card"><p>✅ Nenhuma nota para emitir agora.</p></section>') : (feitas.length ? feitas.map(cardFeita).join('') : '<section class="card"><p class="mini">Nenhuma nota emitida ainda.</p></section>')}
@@ -3040,6 +3083,7 @@ async function telaFerias() {
         <label>Horas de quem cobre<select data-fer="${f.id}" data-id="${v.id}" data-k="forma">${FORMAS_COB.map(([k, t]) => `<option value="${k}" ${(v.forma === 'nenhuma' ? 'nenhuma' : 'banco') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>Obs.<input data-fer="${f.id}" data-id="${v.id}" data-k="obs" value="${esc(v.obs || '')}" placeholder="ex.: abono, 13º, pagamento até…"></label>
         <button class="x" data-act="ferDel" data-f="${f.id}" data-id="${v.id}" title="apagar">✕</button></div>
+        <!--av:${f.id}:${v.id}-->
         ${av.length ? `<small class="neg">⚠ ${av.join(' · ')}</small>` : ''}
       </div>`;
     };
@@ -3064,7 +3108,9 @@ async function telaFerias() {
     <p class="mini">Regras da CLT: até 3 períodos, um com pelo menos 14 dias e os outros com pelo menos 5; não começar nos 2 dias antes do descanso semanal; avisar com 30 dias e pagar (com 1/3) até 2 dias antes do início.</p>
   </section>
   ${cards}`;
-  $app.innerHTML = moldura(corpo, 'Férias');
+  let av = []; try { av = await S.store.list('avisosFerias'); } catch (e) { /* sem acesso */ }
+  const stAv = Object.fromEntries(av.map((a) => [a.id, a]));
+  $app.innerHTML = moldura(corpo.replace(/<!--av:([^:]+):([^>]+)-->/g, (m, fid, vid) => { const a = stAv[`${fid}_${vid}`]; return a ? `<small class="${a.encaminhado ? 'ok' : 'alerta'}">${a.encaminhado ? `✅ contador avisado${a.encaminhadoPor ? ` por ${esc(a.encaminhadoPor)}` : ''}${a.encaminhadoEm ? ` em ${dataBR(String(a.encaminhadoEm).slice(0, 10))}` : ''}` : '⏳ aviso enviado ao administrativo; ainda não encaminhado ao contador'}</small>` : ''; }), 'Férias');
   document.querySelectorAll('.fFerias').forEach((fm) => fm.onsubmit = async (ev) => {
     ev.preventDefault();
     const fd = new FormData(fm), f = S.funcs.find((x) => x.id === fm.dataset.f), ini = fd.get('ini'), fim = fd.get('fim');
@@ -4009,6 +4055,13 @@ $app.addEventListener('click', async (ev) => {
       salvarMes(el.dataset.mk); await gravarMes(el.dataset.mk).catch(() => {}); agendarPortal(); redesenhar(() => telaPontoEquipe(S.ctxPonto)); break;
     }
     case 'premioAteLimpa': { const M = await mes(el.dataset.mk); delete M.premioAte; salvarMes(el.dataset.mk); await gravarMes(el.dataset.mk).catch(() => {}); agendarPortal(); redesenhar(() => telaEquipe(S.ctxEquipe)); break; }
+    case 'ferCopiar': { const a = (S.avFerCache || []).find((x) => x.id === el.dataset.id); if (!a) break; try { await navigator.clipboard.writeText(textoAvisoFerias(a)); toast('Texto copiado: cole no WhatsApp ou e-mail do contador'); } catch (e) { prompt('Copie o texto:', textoAvisoFerias(a)); } break; }
+    case 'ferEnc': {
+      const a = (S.avFerCache || []).find((x) => x.id === el.dataset.id); if (!a) break;
+      const v = el.dataset.v === '1', por = (S.nfPerfil && (S.nfPerfil.nome || S.nfPerfil.email)) || '';
+      try { await S.store.set('avisosFerias', a.id, { ...a, encaminhado: v, encaminhadoEm: v ? new Date().toISOString() : null, encaminhadoPor: v ? por : null }); toast(v ? 'Marcado como encaminhado' : 'Desfeito'); } catch (e) { toast('Não consegui salvar: ' + e.message, true); }
+      telaNF(); break;
+    }
     case 'vtAuto': {
       const Mp = await mes(el.dataset.mk), fo = ((Mp.folha || {})[el.dataset.f]) || {};
       delete fo.vtDias; delete fo.vaDias; salvarMes(el.dataset.mk); await gravarMes(el.dataset.mk).catch(() => {});

@@ -71,6 +71,11 @@ service cloud.firestore {
     match /perfisNF/{email} {
       allow read: if request.auth != null && request.auth.token.email == email;
     }
+    match /avisosFerias/{id} {
+      allow read: if admin() || perfilNF();
+      allow create, delete: if admin();
+      allow update: if admin() || (perfilNF() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['encaminhado', 'encaminhadoEm', 'encaminhadoPor']));
+    }
     match /nfs/{id} {
       allow read: if podeNF() || perfilNF();
       allow create: if podeNF()

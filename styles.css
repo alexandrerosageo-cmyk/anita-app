@@ -555,3 +555,10 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .demo-pg tr.grupo-pg td { background: #0a2540; color: #fff; font-weight: 700; font-size: .8rem; padding: .25rem .5rem; }
 .demo-pg td small { display: block; color: #666; }
 .prev-func summary { cursor: pointer; color: #1d5fa8; font-size: .8rem; } .prev-func .demo-pg { max-width: 26rem; margin: .4rem 0; background: #fff; }
+
+.fer-avisos { border: 2px solid #f2b632; }
+.fer-aviso { display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; padding: .45rem 0; border-top: 1px solid #eee; }
+.fer-aviso small { display: block; color: #666; }
+.fer-aviso.ok { opacity: .75; }
+.fer-aviso.cancel b:first-child { text-decoration: line-through; }
+.fer-avisos .badge { background: #d33; color: #fff; border-radius: 9px; padding: 0 .45rem; font-style: normal; font-size: .75rem; }
