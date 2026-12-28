@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.55.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.55.0';
-import * as A from './analise.js?v=2.55.0';
-import * as V from './convenio.js?v=2.55.0';
-import * as K from './cct.js?v=2.55.0';
-import * as P from './ponto.js?v=2.55.0';
-import * as E from './escala.js?v=2.55.0';
-import * as CT from './contas.js?v=2.55.0';
-const PDFM = () => import('./pdfmini.js?v=2.55.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.55.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.55.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.55.0';
+import * as C from './calc.js?v=2.55.1';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.55.1';
+import * as A from './analise.js?v=2.55.1';
+import * as V from './convenio.js?v=2.55.1';
+import * as K from './cct.js?v=2.55.1';
+import * as P from './ponto.js?v=2.55.1';
+import * as E from './escala.js?v=2.55.1';
+import * as CT from './contas.js?v=2.55.1';
+const PDFM = () => import('./pdfmini.js?v=2.55.1');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.55.1';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.55.1';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.55.1';
 
-const VERSAO = '2.55.0';
+const VERSAO = '2.55.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1035,7 +1035,7 @@ async function telaEquipe(mk) {
     const pagamento = `<section class="card pagamento"><h3>💵 Pagamento de ${dataBR(diaPg)} <small>${nomeMes(mk).split(' ')[0]} + VT de ${nomeMes(mkProx).split(' ')[0]}</small></h3>
       <div class="rola"><table class="tab resumo-folha"><thead><tr><th>Nome</th><th>Prêmio</th><th>Extras</th><th>Desc.</th><th>VT ${nomeMes(mkProx).slice(0, 3)}</th><th>Pagar dia 1º</th>${linhas.some((l) => l.vtProx.temVa) ? `<th>VA ${nomeMes(mkProx).slice(0, 3)} <small>cartão</small></th>` : ''}</tr></thead><tbody>
       ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b></td><td>${brl(l.r.premio)}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td>
-        <td><input class="mini-in" inputmode="numeric" data-folha-prox="${l.f.id}" value="${l.vtProx.vtDias}" title="dias de VT de ${nomeMes(mkProx)}"> × ${brl(l.vtProx.vtDia)}<br><b>${brl(l.vtProx.vt)}</b></td>
+        <td><input class="mini-in" inputmode="numeric" data-folha-prox="${l.f.id}" value="${l.vtProx.vtDias}" title="dias de VT de ${nomeMes(mkProx)}"> × ${brl(l.vtProx.vtDia)}<br><b>${brl(l.vtProx.vt)}</b>${((Mp.folha || {})[l.f.id] || {}).vtDias != null ? `<br><small class="alerta">✎ digitado à mão</small> <button class="btn link mini" data-act="vtAuto" data-f="${l.f.id}" data-mk="${mkProx}">usar o calendário</button>` : ''}</td>
         <td><b>${brl(C.r2(l.r.variavel + l.vtProx.vt))}</b></td>${linhas.some((x) => x.vtProx.temVa) ? `<td>${l.vtProx.temVa ? `${brl(l.vtProx.va)}<small>${l.vtProx.vaDias} dias</small>` : '—'}</td>` : ''}</tr>`).join('')}
       <tr class="tot"><td>Total</td><td>${brl(somaP((l) => l.r.premio))}</td><td>${brl(somaP((l) => l.r.extras))}</td><td>${somaP((l) => l.r.descontos) ? '−' + brl(somaP((l) => l.r.descontos)) : '—'}</td><td>${brl(somaP((l) => l.vtProx.vt))}</td><td>${brl(somaP((l) => l.r.variavel + l.vtProx.vt))}</td>${linhas.some((l) => l.vtProx.temVa) ? `<td>${brl(somaP((l) => l.vtProx.va))}</td>` : ''}</tr>
       </tbody></table></div>
@@ -3809,6 +3809,11 @@ $app.addEventListener('click', async (ev) => {
       const M = await mes(el.dataset.mk), fo = ((M.folha || {})[el.dataset.f]) || {};
       fo.bancoUso = (fo.bancoUso || []).filter((u) => u.dia !== el.dataset.dia);
       salvarMes(el.dataset.mk); await gravarMes(el.dataset.mk).catch(() => {}); agendarPortal(); redesenhar(() => telaPontoEquipe(S.ctxPonto)); break;
+    }
+    case 'vtAuto': {
+      const Mp = await mes(el.dataset.mk), fo = ((Mp.folha || {})[el.dataset.f]) || {};
+      delete fo.vtDias; delete fo.vaDias; salvarMes(el.dataset.mk); await gravarMes(el.dataset.mk).catch(() => {});
+      toast('Voltou a contar pelos dias do calendário'); redesenhar(() => telaEquipe(S.ctxEquipe)); break;
     }
     case 'calPessoa': {
       const ce = cfgEscala(), dia = el.dataset.dia, id = el.dataset.id;
