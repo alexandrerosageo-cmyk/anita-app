@@ -562,3 +562,5 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .fer-aviso.ok { opacity: .75; }
 .fer-aviso.cancel b:first-child { text-decoration: line-through; }
 .fer-avisos .badge { background: #d33; color: #fff; border-radius: 9px; padding: 0 .45rem; font-style: normal; font-size: .75rem; }
+
+.banco-tab td small { display: block; color: #666; font-weight: 400; }

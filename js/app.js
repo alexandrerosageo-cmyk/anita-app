@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.68.1';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.68.1';
-import * as A from './analise.js?v=2.68.1';
-import * as V from './convenio.js?v=2.68.1';
-import * as K from './cct.js?v=2.68.1';
-import * as P from './ponto.js?v=2.68.1';
-import * as E from './escala.js?v=2.68.1';
-import * as CT from './contas.js?v=2.68.1';
-const PDFM = () => import('./pdfmini.js?v=2.68.1');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.68.1';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.68.1';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.68.1';
+import * as C from './calc.js?v=2.69.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.69.0';
+import * as A from './analise.js?v=2.69.0';
+import * as V from './convenio.js?v=2.69.0';
+import * as K from './cct.js?v=2.69.0';
+import * as P from './ponto.js?v=2.69.0';
+import * as E from './escala.js?v=2.69.0';
+import * as CT from './contas.js?v=2.69.0';
+const PDFM = () => import('./pdfmini.js?v=2.69.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.69.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.69.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.69.0';
 
-const VERSAO = '2.68.1';
+const VERSAO = '2.69.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -461,6 +461,7 @@ async function rotear() {
     else if (rota === 'compras') await telaComprasAdmin();
     else if (rota === 'caixa') await telaCaixaAdmin(a);
     else if (rota === 'ponto') await telaPontoEquipe(a || mkDe(hojeISO()));
+    else if (rota === 'banco') await telaBanco(a || mkDe(hojeISO()));
     else if (rota === 'calendario') await telaCalendario(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'escala') await telaEscala(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'sulgas') { if (a) await telaSulgas(a); else await telaSulgasAberto(); }
@@ -486,7 +487,7 @@ function moldura(corpo, titulo) {
   <main>${S.alertaRegras && !S.socio && !S.fin ? '<a class="alerta-regras" href="#/ajustes">⚠️ As regras de segurança do Firebase não estão publicadas: funcionários conseguem ver dados de administrador. Toque para ver como resolver.</a>' : ''}${corpo}</main>
   ${navHTML(nav, r)}`;
 }
-const navHTML = (nav, r) => `<nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'calendario' || r === 'ferias' || r === 'comunicados') && k === 'equipe') || ((r === 'contas' || r === 'extrato') && k === 'despesas') || ((r === 'pendentes' || r === 'emitidas') && k === 'nfs') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
+const navHTML = (nav, r) => `<nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'calendario' || r === 'banco' || r === 'ferias' || r === 'comunicados') && k === 'equipe') || ((r === 'contas' || r === 'extrato') && k === 'despesas') || ((r === 'pendentes' || r === 'emitidas') && k === 'nfs') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 
 // ---------- TELA: dia ----------
 async function telaDia(iso) {
@@ -1218,6 +1219,7 @@ async function telaEquipe(mk) {
   <a class="btn link" href="#/compras">🛒 Lista de compras</a>
   <a class="btn link" href="#/caixa">📒 Livro do caixa</a>
   <a class="btn link" href="#/ponto">🕒 Ponto e acesso da equipe</a>
+  <a class="btn link" href="#/banco">⏱ Banco de horas da equipe</a>
   <a class="btn link" href="#/cct">⚖️ Comparativo hoje × regra nova (CCT)</a>`}
   <div class="navdata"><a class="btn ic" href="#/equipe/${somaMes(mk, -1)}">‹</a><b class="titmes">${nomeMes(mk)}</b><a class="btn ic" href="#/equipe/${somaMes(mk, 1)}">›</a></div>
   ${folha}
@@ -1729,6 +1731,39 @@ function agendarPortal() {
   if (!S.acessos || !S.acessos.length) return; clearTimeout(timerPortal); timerPortal = setTimeout(() => publicarPortais(true).catch(() => {}), 4000);
 }
 
+// ----- banco de horas de toda a equipe: #/banco/AAAA-MM -----
+async function telaBanco(mk) {
+  $app.innerHTML = moldura('<p class="mini">Calculando o banco de horas…</p>', 'Banco de horas');
+  const local = await localTrabalho(); S.divisorHora = Number(local.divisor) || 220;
+  const per = periodoBanco(mk), meses = []; for (let m = per.ini; m <= mk; m = somaMes(m, 1)) meses.push(m);
+  const funcs = S.funcs.filter((f) => f.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome));
+  const linhas = [];
+  for (const f of funcs) {
+    const porMes = []; let total = 0, usado = 0, pago = 0;
+    for (const m of meses) {
+      const ini = f.admissao && mkDe(f.admissao) > m ? null : m;
+      const b = ini ? await bancoHoras(f, m) : { saldo: 0, usado: 0, pagoMin: 0, dias: 0 };
+      porMes.push({ m, saldo: b.saldo, usado: b.usado || 0, pago: b.pagoMin || 0, dias: b.dias || 0 });
+      total += b.saldo; usado += b.usado || 0; pago += b.pagoMin || 0;
+    }
+    linhas.push({ f, porMes, total, usado, pago });
+  }
+  const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+  const fimPer = `${per.fim}-${C.pad(C.diasNoMes(per.fim))}`, valorH = (f, min) => C.r2((Math.max(0, min) / 60) * (Number(f.salario) || 0) / (S.divisorHora || 220) * 1.5);
+  const corpo = `
+  <p><a href="#/equipe" class="btn link">‹ Equipe</a> <a href="#/ponto/${mk}" class="btn link">🕒 Ponto</a></p>
+  <div class="navdata"><a class="btn ic" href="#/banco/${somaMes(mk, -1)}">‹</a><b>Banco de horas até ${nomeMes(mk)}</b><a class="btn ic" href="#/banco/${somaMes(mk, 1)}">›</a></div>
+  <section class="card"><h3>Saldo de cada um <small>período ${nomeMes(per.ini).split(' ')[0]} a ${nomeMes(per.fim)} · acerto em ${dataBR(fimPer)}</small></h3>
+    <div class="rola"><table class="tab banco-tab"><thead><tr><th>Funcionário</th>${meses.map((m) => `<th class="r">${nomeMes(m).slice(0, 3)}</th>`).join('')}<th class="r">Saldo do período</th><th class="r">Usado</th><th class="r">Pago como extra</th></tr></thead><tbody>
+    ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome.split(' ')[0])}</b>${l.total > 0 ? `<small>se pago hoje: ${brl(valorH(l.f, l.total))}</small>` : ''}</td>${l.porMes.map((x) => `<td class="r ${cls(x.saldo)}">${x.dias || x.usado ? P.fmtSaldo(x.saldo) : '—'}</td>`).join('')}
+      <td class="r ${cls(l.total)}"><b>${P.fmtSaldo(l.total)}</b></td><td class="r">${l.usado ? P.fmtHoras(l.usado) : '—'}</td><td class="r">${l.pago ? P.fmtHoras(l.pago) : '—'}</td></tr>`).join('')}
+    <tr class="tot"><td>Equipe</td>${meses.map((m, i) => { const v = linhas.reduce((a, l) => a + l.porMes[i].saldo, 0); return `<td class="r ${cls(v)}">${P.fmtSaldo(v)}</td>`; }).join('')}<td class="r ${cls(linhas.reduce((a, l) => a + l.total, 0))}"><b>${P.fmtSaldo(linhas.reduce((a, l) => a + l.total, 0))}</b></td><td class="r">${P.fmtHoras(linhas.reduce((a, l) => a + l.usado, 0))}</td><td class="r">${P.fmtHoras(linhas.reduce((a, l) => a + l.pago, 0))}</td></tr>
+    </tbody></table></div>
+    <p class="mini">Saldo de cada mês = horas trabalhadas − horas previstas na escala, menos o que foi pago como extra e o que foi usado (folgas do banco e dias fechados que descontam do banco). A folga trabalhada por causa de férias entra inteira. Pela CCT, o saldo é acertado no fim de novembro: o positivo não compensado é pago como hora extra. Conferências em março e outubro (no Ponto aparece o botão para pagar antes). "Se pago hoje" usa 50% sobre a hora (salário ÷ ${S.divisorHora || 220}).</p>
+  </section>
+  ${linhas.some((l) => l.porMes.some((x) => x.usado)) ? `<section class="card"><h3>Horas usadas do banco</h3>${(await Promise.all(linhas.map(async (l) => { const us = []; for (const m of meses) { const M = await mes(m); us.push(...usosBanco(l.f, m, M).lista); } return us.length ? `<p><b>${esc(l.f.nome.split(' ')[0])}</b>: ${us.map((u) => `${dataBR(u.dia).slice(0, 5)} ${P.fmtHoras(u.min)}${u.motivo ? ` (${esc(u.motivo)})` : ''}`).join(' · ')}</p>` : ''; }))).join('')}</section>` : ''}`;
+  $app.innerHTML = moldura(corpo, 'Banco de horas');
+}
 // ----- tela do administrador: #/ponto/AAAA-MM -----
 const extraDoDia = (M, fid, dia) => ((((M.folha || {})[fid] || {}).extras) || []).find((e) => e.ponto === dia) || null;
 const pagoComoExtra = (M, fid, dia) => !!extraDoDia(M, fid, dia);
@@ -1788,6 +1823,7 @@ async function telaPontoEquipe(mk) {
   const corpo = `
   <p><a href="#/equipe" class="btn link">‹ Equipe</a></p>
   <div class="navdata"><a class="btn ic" href="#/ponto/${somaMes(mk, -1)}">‹</a><b>Ponto de ${nomeMes(mk)}</b><a class="btn ic" href="#/ponto/${somaMes(mk, 1)}">›</a></div>
+  <p><a class="btn" href="#/banco/${mk}">⏱ Banco de horas de toda a equipe</a></p>
   ${blocos.join('')}
   <p class="mini">Toque num horário para corrigir (apagar o campo remove a marcação). Em vermelho: marcado fora do local. Saldo positivo vai para o banco de horas. As horas a mais do mês (ex.: cobrindo a folga de um colega) primeiro compensam o que os sábados curtos deixaram faltar na semana — isso nunca fica negativo; em "Extra", digite quantas horas daquele dia pagar (ex.: 1:30) ou toque em "tudo" — o que não for pago fica no banco (50% nas 2 primeiras horas, 100% nas demais; hora = salário ÷ divisor, hoje ${S.divisorHora || 220}).</p>
   <section class="card"><h3>Local de trabalho e horário dos botões</h3>
