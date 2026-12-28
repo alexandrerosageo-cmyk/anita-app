@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.68.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.68.0';
-import * as A from './analise.js?v=2.68.0';
-import * as V from './convenio.js?v=2.68.0';
-import * as K from './cct.js?v=2.68.0';
-import * as P from './ponto.js?v=2.68.0';
-import * as E from './escala.js?v=2.68.0';
-import * as CT from './contas.js?v=2.68.0';
-const PDFM = () => import('./pdfmini.js?v=2.68.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.68.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.68.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.68.0';
+import * as C from './calc.js?v=2.68.1';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.68.1';
+import * as A from './analise.js?v=2.68.1';
+import * as V from './convenio.js?v=2.68.1';
+import * as K from './cct.js?v=2.68.1';
+import * as P from './ponto.js?v=2.68.1';
+import * as E from './escala.js?v=2.68.1';
+import * as CT from './contas.js?v=2.68.1';
+const PDFM = () => import('./pdfmini.js?v=2.68.1');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.68.1';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.68.1';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.68.1';
 
-const VERSAO = '2.68.0';
+const VERSAO = '2.68.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -2210,7 +2210,7 @@ async function telaEscala(mk) {
   };
   const sabados = sabMes.map((sab) => {
     if (ctx.fechados[sab]) return `<div class="esc-sab fechado"><b>${sab.slice(8)}/${sab.slice(5, 7)}</b><span class="esc-chips"><button class="chip off" data-act="escFechado" data-dia="${sab}">🚫 Não abrimos</button></span><small>Toque para voltar a abrir neste sábado.</small></div>`;
-    const pr = problemas(sab), folgas = pessoas.filter((p) => E.trabalhaSabado(p.id, sab, ctx.sabados)).map((p) => `${p.nome.split(' ')[0]} folga ${E.DIAS[p.folgaApos - 1][1].toLowerCase()} ${E.diaDaFolga(sab, p, ctx).slice(8)}/${E.diaDaFolga(sab, p, ctx).slice(5, 7)}`);
+    const pr = problemas(sab), folgas = pessoas.filter((p) => E.trabalhaSabado(p.id, sab, ctx.sabados)).map((p) => { const df = E.diaDaFolga(sab, p, ctx), r = E.diaDe(p, df, ctx), dd = `${E.DIAS[p.folgaApos - 1][1].toLowerCase()} ${df.slice(8)}/${df.slice(5, 7)}`; return r.motivo === 'folga trabalhada' ? `${p.nome.split(' ')[0]} trabalha na folga de ${dd} ★ (alguém de férias; vai para o banco)` : `${p.nome.split(' ')[0]} folga ${dd}`; });
     return `<div class="esc-sab"><b>${sab.slice(8)}/${sab.slice(5, 7)}</b><span class="esc-chips">${pessoas.map((p) => `<button class="chip ${E.trabalhaSabado(p.id, sab, ctx.sabados) ? 'on' : ''} ${E.feriasEm(p, sab) ? 'ferias' : ''}" data-act="escSab" data-sab="${sab}" data-id="${p.id}">${E.feriasEm(p, sab) ? '🏖 ' : ''}${esc(p.nome.split(' ')[0])}</button>`).join('')}<button class="chip" data-act="escFechado" data-dia="${sab}">Não abrimos</button></span>${folgas.length ? `<small>${esc(folgas.join(' · '))}</small>` : ''}${pr.length ? `<small class="neg">⚠ ${pr.join(' · ')}</small>` : ''}</div>`;
   }).join('');
   const semanaPr = []; for (let d = 1; d <= 6; d++) { const iso = E.addDias(S.semEsc, d - 1); for (const x of problemas(iso)) semanaPr.push(`${E.DIAS[d - 1][1]}: ${x}`); }
@@ -2237,8 +2237,14 @@ async function telaEscala(mk) {
         const iso = `${mk}-${C.pad(d)}`; if (ctx.fechados[iso]) continue;
         const quem = pessoas.filter((p) => E.folgaAposSabado(p, iso, ctx));
         if (!quem.length) continue;
-        const cobre = pessoas.filter((p) => !quem.includes(p) && E.diaDe(p, iso, ctx).motivo === 'cobertura').map((p) => p.nome.split(' ')[0]);
-        linhas.push(`<tr><td>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(iso + 'T12:00').getDay()]} ${iso.slice(8)}/${iso.slice(5, 7)}</td><td><b>${esc(quem.map((p) => p.nome.split(' ')[0]).join(', '))}</b><small>sábado ${E.sabadoDaFolga(iso, ctx).slice(8)}/${E.sabadoDaFolga(iso, ctx).slice(5, 7)}</small></td><td>${cobre.length ? esc(cobre.join(', ')) : '—'}</td></tr>`);
+        const nm = (p) => p.nome.split(' ')[0], nmId = (id) => nm(pessoas.find((x) => x.id === id) || { nome: '?' });
+        // com alguém de férias a folga é trabalhada (mínimo de 3): aparece como "trabalha na folga", não como folga
+        const rs = quem.map((p) => ({ p, r: E.diaDe(p, iso, ctx) })), folgam = rs.filter((x) => !x.r.t), trabalham = rs.filter((x) => x.r.t);
+        const cobre = pessoas.filter((p) => !quem.includes(p) && ['cobertura', 'cobre férias'].includes(E.diaDe(p, iso, ctx).motivo)).map(nm);
+        const sab = E.sabadoDaFolga(iso, ctx);
+        linhas.push(`<tr><td>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(iso + 'T12:00').getDay()]} ${iso.slice(8)}/${iso.slice(5, 7)}</td>
+          <td>${folgam.length ? `<b>${esc(folgam.map((x) => nm(x.p)).join(', '))}</b>` : '<span class="mini">ninguém folga</span>'}<small>sábado ${sab.slice(8)}/${sab.slice(5, 7)}</small>${trabalham.map((x) => `<small class="alerta">★ ${esc(nm(x.p))} trabalha na folga (férias de ${esc(nmId(x.r.de))}; vai para o banco)</small>`).join('')}</td>
+          <td>${folgam.length ? (cobre.length ? esc(cobre.join(', ')) : '<span class="neg">ninguém</span>') : '—'}</td></tr>`);
       }
       return linhas.length ? `<div class="rola"><table class="tab"><thead><tr><th>Dia</th><th>Folga</th><th>Cobre</th></tr></thead><tbody>${linhas.join('')}</tbody></table></div>` : `<p class="mini">${mk < ctx.desde.slice(0, 7) ? `As folgas pelo sábado começam junto com a escala, em ${dataBR(ctx.desde)}.` : 'Nenhuma folga de sábado neste mês (marque quem trabalha nos sábados).'}</p>`;
     })()}
