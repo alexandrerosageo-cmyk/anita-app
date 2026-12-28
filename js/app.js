@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.61.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.61.0';
-import * as A from './analise.js?v=2.61.0';
-import * as V from './convenio.js?v=2.61.0';
-import * as K from './cct.js?v=2.61.0';
-import * as P from './ponto.js?v=2.61.0';
-import * as E from './escala.js?v=2.61.0';
-import * as CT from './contas.js?v=2.61.0';
-const PDFM = () => import('./pdfmini.js?v=2.61.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.61.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.61.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.61.0';
+import * as C from './calc.js?v=2.62.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.62.0';
+import * as A from './analise.js?v=2.62.0';
+import * as V from './convenio.js?v=2.62.0';
+import * as K from './cct.js?v=2.62.0';
+import * as P from './ponto.js?v=2.62.0';
+import * as E from './escala.js?v=2.62.0';
+import * as CT from './contas.js?v=2.62.0';
+const PDFM = () => import('./pdfmini.js?v=2.62.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.62.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.62.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.62.0';
 
-const VERSAO = '2.61.0';
+const VERSAO = '2.62.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -912,10 +912,32 @@ function lerFichaHorario(fd) {
 // ---------- premiação fechada antes do fim do mês ----------
 // M.premioAte = último dia contado na premiação paga no dia 1º. Os dias depois dele (e o bônus mensal, que depende do
 // mês inteiro) entram no pagamento do mês seguinte. Ajusta ap.porFunc: premioDiario/bonus/premioTotal = o que se paga agora.
+// corte automático: último dia com lavagens lançadas, se depois dele ainda houver dia de trabalho no mês (não conta domingo
+// nem dia em que não abrimos). Recalculado até o dia do pagamento; depois fica guardado (M.premioAteAuto).
+function ultimoDiaLancado(mk, M) {
+  const dias = (M && M.dias) || {};
+  for (let d = C.diasNoMes(mk); d >= 1; d--) { const x = dias[C.pad(d)]; if (x && ((Array.isArray(x.lav) && x.lav.length) || Number(x.pagas) || Number(x.cort) || Number(x.sulgas))) return `${mk}-${C.pad(d)}`; }
+  return null;
+}
+function corteAuto(mk, M) {
+  const u = ultimoDiaLancado(mk, M); if (!u) return null;
+  const fech = cfgEscala().fechados || {}, ult = `${mk}-${C.pad(C.diasNoMes(mk))}`;
+  for (let iso = E.addDias(u, 1); iso <= ult; iso = E.addDias(iso, 1)) if (new Date(iso + 'T12:00').getDay() !== 0 && !fech[iso]) return u; // ainda falta dia de trabalho
+  return null;
+}
+async function corteEfetivo(mk, M) {
+  if (!M) return null;
+  if (!S.leitura && hojeISO() <= C.diaPagamento(mk) && !(M.folhaLegado || []).length) {
+    const a = corteAuto(mk, M) || null;
+    if ((M.premioAteAuto || null) !== a) { if (a) M.premioAteAuto = a; else delete M.premioAteAuto; salvarMes(mk); gravarMes(mk).catch(() => {}); }
+  }
+  const ult = `${mk}-${C.pad(C.diasNoMes(mk))}`, c = M.premioAte || M.premioAteAuto || null;
+  return c && c < ult ? c : null;
+}
 async function ajustarCorte(mk, M, ap) {
-  const ult = `${mk}-${C.pad(C.diasNoMes(mk))}`, corte = M.premioAte && M.premioAte < ult ? M.premioAte : null;
+  const corte = await corteEfetivo(mk, M);
   const mkA = somaMes(mk, -1), MA = await mes(mkA).catch(() => null);
-  const corteA = MA && MA.premioAte && MA.premioAte < `${mkA}-${C.pad(C.diasNoMes(mkA))}` ? MA.premioAte : null;
+  const corteA = await corteEfetivo(mkA, MA);
   if (!corte && !corteA) return ap;
   const apA = corteA ? C.apuraMes(mkA, MA, S.cfg, S.funcs) : null;
   const ids = new Set([...Object.keys(ap.porFunc), ...(apA ? Object.keys(apA.porFunc) : [])]);
@@ -1083,8 +1105,8 @@ async function telaEquipe(mk) {
       return `${man ? `<span class="alerta">✎ dias digitados à mão</span> <button class="btn link mini" data-act="vtAuto" data-f="${l.f.id}" data-mk="${mkProx}">usar o calendário</button>` : esc2 ? 'dias pelo calendário' : '<span class="neg">sem escala: dias úteis</span>'}${fer ? ` · 🏖 ${fer} dias de férias em ${nP}` : ''}`; };
     const pagamento = `<section class="card pagamento"><h3>💵 Pagamento de ${dataBR(diaPg)}</h3>
       <p class="mini">No dia ${dataBR(diaPg)} vão juntos: o que foi <b>trabalhado em ${nM}</b> (premiação, extras, descontos) e o <b>adiantamento de ${nP}</b> (VT por PIX e VA no cartão, pelos dias que cada um vai trabalhar em ${nP}).</p>
-      <div class="va-chk corte-chk"><label>Premiação de ${nM} contada até <input type="date" data-premioate="${mk}" value="${M.premioAte || ''}" min="${mk}-01" max="${mk}-${C.pad(C.diasNoMes(mk))}" ${S.leitura ? 'disabled' : ''}></label> ${M.premioAte ? `<button class="btn link mini" data-act="premioAteLimpa" data-mk="${mk}">mês inteiro</button>` : ''}
-        <small>${M.premioAte && M.premioAte < `${mk}-${C.pad(C.diasNoMes(mk))}` ? `Os dias depois de ${dataBR(M.premioAte).slice(0, 5)} e o bônus mensal de ${nM} entram no pagamento de ${dataBR(C.diaPagamento(mkProx))}.` : `Vazio = ${nM} inteiro. Se for gerar o pagamento antes de fechar o mês, escolha o último dia lançado: os dias que faltam (e o bônus mensal) entram no pagamento seguinte.`}${ap.corte && ap.corte.anterior ? ` Este pagamento já inclui os dias de ${nomeMes(ap.corte.mkA).split(' ')[0]} depois de ${dataBR(ap.corte.anterior).slice(0, 5)}.` : ''}</small></div>
+      <div class="va-chk corte-chk"><label>Premiação de ${nM} contada até <input type="date" data-premioate="${mk}" value="${(ap.corte && ap.corte.ate) || ''}" min="${mk}-01" max="${mk}-${C.pad(C.diasNoMes(mk))}" ${S.leitura ? 'disabled' : ''}></label> ${M.premioAte ? `<button class="btn link mini" data-act="premioAteLimpa" data-mk="${mk}">voltar ao automático</button>` : ap.corte && ap.corte.ate ? '<small>(automático: último dia com lavagens lançadas)</small>' : ''}
+        <small>${ap.corte && ap.corte.ate ? `Os dias depois de ${dataBR(ap.corte.ate).slice(0, 5)} e o bônus mensal de ${nM} entram no pagamento de ${dataBR(C.diaPagamento(mkProx))}.` : `${nM} inteiro: todos os dias de trabalho do mês estão lançados. Se faltar lançar algum dia, o app conta até o último dia com lavagens e o restante (com o bônus mensal) entra no pagamento seguinte.`}${ap.corte && ap.corte.anterior ? ` Este pagamento já inclui os dias de ${nomeMes(ap.corte.mkA).split(' ')[0]} depois de ${dataBR(ap.corte.anterior).slice(0, 5)}.` : ''}</small></div>
       ${temVA && linhas.some((l) => C.diasFeriasNoMes(l.f, mkProx)) ? `<label class="chk va-chk"><input type="checkbox" data-vaferias="${mkProx}" ${Mp.vaFerias ? 'checked' : ''} ${S.leitura ? 'disabled' : ''}> <b>Pagar VA também nos dias de férias</b> em ${nP} <small>(a CCT só obriga pelos dias trabalhados; marcado, quem tira férias recebe o VA dos dias em que trabalharia. Dá para marcar ou desmarcar por pessoa na coluna VA)</small></label>` : ''}
       <div class="rola"><table class="tab resumo-folha pg2"><thead>
         <tr class="grupo"><th></th><th colspan="3">Trabalhado em ${nM}</th><th colspan="${temVA ? 3 : 2}">Adiantado para ${nP}</th><th></th></tr>
