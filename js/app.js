@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.51.1';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.51.1';
-import * as A from './analise.js?v=2.51.1';
-import * as V from './convenio.js?v=2.51.1';
-import * as K from './cct.js?v=2.51.1';
-import * as P from './ponto.js?v=2.51.1';
-import * as E from './escala.js?v=2.51.1';
-import * as CT from './contas.js?v=2.51.1';
-const PDFM = () => import('./pdfmini.js?v=2.51.1');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.51.1';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.51.1';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.51.1';
+import * as C from './calc.js?v=2.51.2';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.51.2';
+import * as A from './analise.js?v=2.51.2';
+import * as V from './convenio.js?v=2.51.2';
+import * as K from './cct.js?v=2.51.2';
+import * as P from './ponto.js?v=2.51.2';
+import * as E from './escala.js?v=2.51.2';
+import * as CT from './contas.js?v=2.51.2';
+const PDFM = () => import('./pdfmini.js?v=2.51.2');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.51.2';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.51.2';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.51.2';
 
-const VERSAO = '2.51.1';
+const VERSAO = '2.51.2';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -2766,6 +2766,7 @@ async function telaFerias() {
   const cards = funcs.map((f) => {
     const sf = E.saldoFerias(f, hoje), lista = [...(f.ferias || [])].sort((a, b) => ((a.ini || '') < (b.ini || '') ? 1 : -1));
     const outros = funcs.filter((o) => o.id !== f.id);
+    const parceiro = E.parceiroDe(E.pessoaDe(f), ctxEscala());
     const linha = (v) => {
       const dias = v.ini && v.fim ? E.diasEntre(v.ini, v.fim) : 0, av = v.ini && v.fim ? E.avisosFerias(v, (f.ferias || []).filter((x) => x.periodo && x.periodo === v.periodo)) : [];
       const st = !v.ini ? '' : v.fim < hoje ? '<span class="tag">tirada</span>' : v.ini <= hoje ? '<span class="tag n3">em andamento</span>' : '<span class="tag n2">marcada</span>';
@@ -2785,7 +2786,7 @@ async function telaFerias() {
         ${sf.vencidos.length ? `<p class="mini neg">⚠ Período aquisitivo ${sf.vencidos.map((p) => `${dataBR(p.ini).slice(0, 5)}/${p.ini.slice(2, 4)}–${dataBR(p.fim).slice(0, 5)}/${p.fim.slice(2, 4)}`).join(', ')} passou do prazo sem as férias completas: pela CLT (art. 137) as férias fora do prazo são pagas em dobro. Confirme com o contador.</p>` : ''}
         ${sf.emCurso ? `<p class="mini">Período aquisitivo atual: ${dataBR(sf.emCurso.ini)} a ${dataBR(sf.emCurso.fim)} (dá direito a mais 30 dias a partir de ${dataBR(E.addDias(sf.emCurso.fim, 1))}).</p>` : ''}` : '<p class="mini">Preencha a data de admissão na ficha (Equipe) para o app calcular o direito e o prazo.</p>'}
       ${lista.map(linha).join('') || '<p class="mini">Nenhuma férias registrada.</p>'}
-      <form class="fFerias linha" data-f="${f.id}"><input type="date" name="ini" required title="início"><input type="date" name="fim" required title="fim"><select name="cobre"><option value="">quem cobre</option>${outros.map((o) => `<option value="${o.id}">${esc(o.nome.split(' ')[0])}</option>`).join('')}</select><select name="forma">${FORMAS_COB.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select><button class="btn">+ Lançar férias</button></form>
+      <form class="fFerias linha" data-f="${f.id}"><input type="date" name="ini" required title="início"><input type="date" name="fim" required title="fim"><select name="cobre"><option value="">quem cobre</option>${outros.map((o) => `<option value="${o.id}" ${o.id === parceiro ? 'selected' : ''}>${esc(o.nome.split(' ')[0])}</option>`).join('')}</select><select name="forma">${FORMAS_COB.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select><button class="btn">+ Lançar férias</button></form>
     </section>`;
   }).join('');
   const corpo = `

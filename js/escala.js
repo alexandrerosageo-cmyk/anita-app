@@ -63,6 +63,12 @@ export const pessoaDe = (f) => ({
 // férias que cobrem a data (se houver)
 export const feriasEm = (p, iso) => (p.ferias || []).find((v) => v.ini && v.fim && iso >= v.ini && iso <= v.fim) || null;
 
+// quem cobre as férias por padrão: o outro da mesma função (atendente cobre atendente, lavador cobre lavador),
+// quando há só dois naquela função
+export function parceiroDe(o, ctx) {
+  const mesma = (ctx.pessoas || []).filter((x) => x.id !== o.id && x.atende === o.atende);
+  return mesma.length === 1 ? mesma[0].id : null;
+}
 export const trabalhaSabado = (id, sab, sabados) => ((sabados || {})[sab] || []).includes(id);
 const rodizioValendo = (ctx, iso) => iso >= (ctx.desde || DESDE_PADRAO);
 
@@ -84,7 +90,7 @@ export function diaDe(p, iso, ctx) {
     return vai ? { t: turno(p.dias[6] || { e: '09:30', s: '15:30', a: 15 }), motivo: 'sábado' } : { t: null, motivo: 'folga' };
   }
   // cobre as férias de um colega (indicado nas férias) ou a folga de sábado de um colega da mesma função
-  const feriasDe = (ctx.pessoas || []).find((o) => o.id !== p.id && (feriasEm(o, iso) || {}).cobre === p.id);
+  const feriasDe = (ctx.pessoas || []).find((o) => { if (o.id === p.id) return false; const v = feriasEm(o, iso); return v && (v.cobre ? v.cobre === p.id : parceiroDe(o, ctx) === p.id); });
   if (folgaAposSabado(p, iso, ctx)) {
     // quem cobre férias trabalha também no dia da folga do sábado: o dia inteiro vira banco de horas ou extra (como escolhido nas férias)
     if (feriasDe) { const t = turno(p.cobertura) || turno(p.dias[d]); if (t) return { t, motivo: 'folga trabalhada', de: feriasDe.id, forma: feriasEm(feriasDe, iso).forma }; }
