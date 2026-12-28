@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.66.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.66.0';
-import * as A from './analise.js?v=2.66.0';
-import * as V from './convenio.js?v=2.66.0';
-import * as K from './cct.js?v=2.66.0';
-import * as P from './ponto.js?v=2.66.0';
-import * as E from './escala.js?v=2.66.0';
-import * as CT from './contas.js?v=2.66.0';
-const PDFM = () => import('./pdfmini.js?v=2.66.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.66.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.66.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.66.0';
+import * as C from './calc.js?v=2.67.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.67.0';
+import * as A from './analise.js?v=2.67.0';
+import * as V from './convenio.js?v=2.67.0';
+import * as K from './cct.js?v=2.67.0';
+import * as P from './ponto.js?v=2.67.0';
+import * as E from './escala.js?v=2.67.0';
+import * as CT from './contas.js?v=2.67.0';
+const PDFM = () => import('./pdfmini.js?v=2.67.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.67.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.67.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.67.0';
 
-const VERSAO = '2.66.0';
+const VERSAO = '2.67.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1107,6 +1107,15 @@ async function telaEquipe(mk) {
       <p class="mini">Custo de ${nM}: <b>${brl(C.r2(soma('total') + soma('vt')))}</b> (salários, premiação, extras e descontos de ${nM} + o VT de ${nM}, que foi pago adiantado em ${dataBR(diaPgAnt)}).</p></section>`;
     const somaP = (fn) => C.r2(linhas.reduce((a, l) => a + fn(l), 0)), temVA = mkProx >= (S.cfg.vaDesde || C.VA_PADRAO.vaDesde);
     const pixDia1 = (l) => C.r2(l.r.variavel + l.vtProx.vtLiq + (vaPorPix(Mp) && l.vtProx.temVa ? l.vtProx.va : 0));
+    // prévia do demonstrativo que o funcionário vai ver no app (igual ao que o PDF publica)
+    const pgPrevia = (l) => {
+      const fo = l.fo || {}, fx = (l.r.fixos || []).filter((x) => x.ativo && !x.vt);
+      return { mk, mkVt: mkProx, diaPg, premio: l.r.premio, diario: C.r2(l.pf.premioDiario || 0), bonus: C.r2(l.pf.bonus || 0), diasTrab: l.pf.T || 0, corte: l.pf.corte ? txtCorte(l.pf.corte) : '',
+        extras: [...fx.filter((x) => x.sinal === '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.extras || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Extra', valor: Number(e.valor) }))],
+        descontos: [...fx.filter((x) => x.sinal !== '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.descontos || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Desconto', valor: Number(e.valor) }))],
+        vt: l.vtProx.vtLiq, vtBruto: l.vtProx.vt, vtDesc: l.vtProx.vtDesc, vtDias: l.vtProx.vtDias, vtDia: l.vtProx.vtDia,
+        va: l.vtProx.temVa ? l.vtProx.va : 0, vaDias: l.vtProx.vaDias, vaFerDias: l.vtProx.vaFerDias || 0, vaPix: vaPorPix(Mp), gratifFora: gratifFora(M, mk), total: pixDia1(l) };
+    };
     const origem = (l) => { const man = ((Mp.folha || {})[l.f.id] || {}).vtDias != null, esc2 = C.diasEscala(l.f, mkProx, S.cfg, S.funcs) != null, fer = C.diasFeriasNoMes(l.f, mkProx);
       return `${man ? `<span class="alerta">✎ dias digitados à mão</span> <button class="btn link mini" data-act="vtAuto" data-f="${l.f.id}" data-mk="${mkProx}">usar o calendário</button>` : esc2 ? 'dias pelo calendário' : '<span class="neg">sem escala: dias úteis</span>'}${fer ? ` · 🏖 ${fer} dias de férias em ${nP}` : ''}`; };
     const pagamento = `<section class="card pagamento"><h3>💵 Pagamento de ${dataBR(diaPg)}</h3>
@@ -1123,7 +1132,8 @@ async function telaEquipe(mk) {
         <td class="adi"><input class="mini-in" inputmode="numeric" data-folha-prox="${l.f.id}" value="${l.vtProx.vtDias}" title="dias de trabalho em ${nomeMes(mkProx)} (VT e VA)"></td>
         <td class="adi">${brl(l.vtProx.vtLiq)}<small>${l.vtProx.vtDias} × ${brl(l.vtProx.vtDia)}${l.vtProx.vtDesc ? `<br>− desconto do VT ${brl(l.vtProx.vtDesc)}` : ''}</small></td>
         ${temVA ? `<td class="adi">${l.vtProx.temVa ? brl(l.vtProx.va) : '—'}<small>${l.vtProx.vaDias} dias${l.vtProx.vaFerDias ? ` (${l.vtProx.vaFerDias} de férias)` : ''}</small>${l.f.semVa ? '<small>sem VA no cadastro</small>' : C.diasFeriasNoMes(l.f, mkProx) && l.vtProx.temVa != null ? `<label class="chk mini"><input type="checkbox" data-vaferiasf="${l.f.id}" data-mk="${mkProx}" ${folhaProx(Mp, l.f.id).vaFerias ? 'checked' : ''} ${S.leitura ? 'disabled' : ''}> VA nas férias</label>` : ''}</td>` : ''}
-        <td><b>${brl(pixDia1(l))}</b></td></tr>`).join('')}
+        <td><b>${brl(pixDia1(l))}</b></td></tr>
+        <tr class="sub"><td colspan="${temVA ? 8 : 7}"><details class="prev-func"><summary>👁 Ver como aparece no app de ${esc(l.f.nome.split(' ')[0])}</summary>${tabPagto(pgPrevia(l))}</details></td></tr>`).join('')}
       <tr class="tot"><td>Total</td><td>${brl(somaP((l) => l.r.premio))}</td><td>${brl(somaP((l) => l.r.extras))}</td><td>${somaP((l) => l.r.descontos) ? '−' + brl(somaP((l) => l.r.descontos)) : '—'}</td><td></td><td>${brl(somaP((l) => l.vtProx.vtLiq))}</td>${temVA ? `<td>${brl(somaP((l) => l.vtProx.va))}</td>` : ''}<td><b>${brl(somaP(pixDia1))}</b></td></tr>
       </tbody></table></div>
       <p class="mini">Os dias de ${nP} contam sábados, folgas trabalhadas e feriados com horário de sábado; não contam férias, folgas e dias fechados. Mudou o calendário ou as férias, muda aqui. Salários de ${nM} (${brl(somaP((l) => l.r.salario))}) são pagos à parte.</p>
