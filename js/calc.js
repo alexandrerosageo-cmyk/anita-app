@@ -1,5 +1,5 @@
-import * as E from './escala.js?v=2.63.0';
-import { aplicarReais } from './reais.js?v=2.63.0';
+import * as E from './escala.js?v=2.64.0';
+import { aplicarReais } from './reais.js?v=2.64.0';
 // Regras do Programa de Premiação da Lavagem (Regulamento, Cláusulas 1, 3 e 4)
 // e cálculos do mês. Funções puras: não acessam banco nem tela.
 
@@ -282,14 +282,16 @@ export function folhaFunc(f, pf, folha, cfg, mk, funcs) {
   const vaMes = Number(f.vaMes) || Number(pv.va) || 0, vaBase = Number(pv.vaDiasBase) || 22;
   const va = temVa ? (folha.vaManual != null ? r2(folha.vaManual) : r2(vaMes / vaBase * vaDias)) : 0;
   const off = folha.fixosOff || [];
-  const fixos = (f.fixos || []).map((x, i) => ({ i, ...calcFixo(x, salMes, cfg, vt), ativo: !off.includes(i) }));
-  const fx = (sn) => r2(fixos.filter((x) => x.ativo && x.sinal === sn).reduce((a, x) => a + x.valor, 0));
+  const fixos = (f.fixos || []).map((x, i) => ({ i, ...calcFixo(x, salMes, cfg, vt), vt: ehFixoVT(x), ativo: !off.includes(i) }));
+  // o desconto do VT acompanha o VT do mês (pago adiantado no dia 1º): não entra nos descontos do mês trabalhado
+  const fx = (sn) => r2(fixos.filter((x) => x.ativo && !x.vt && x.sinal === sn).reduce((a, x) => a + x.valor, 0));
+  const vtDesc = r2(Math.min(vt, fixos.filter((x) => x.ativo && x.vt).reduce((a, x) => a + x.valor, 0)));
   const extras = r2((folha.extras || []).reduce((a, e) => a + (Number(e.valor) || 0), 0) + fx('+'));
   const descontos = r2((folha.descontos || []).reduce((a, e) => a + (Number(e.valor) || 0), 0) + fx('-'));
   const premio = folha.premioManual != null ? r2(folha.premioManual) : (pf ? pf.premioTotal : 0);
   // pago no dia 1º do mês seguinte: prêmio + extras − descontos (o VT pago nesse dia é o do mês seguinte)
   const variavel = r2(premio + extras - descontos);
-  return { salMes, diasTrab, salario, vtDias, vtDia, vt, temVa: !!temVa, vaDias, vaFerDias, vaMes, vaBase, va, fixos, extras, descontos, premio, variavel, total: r2(salario + variavel) };
+  return { salMes, diasTrab, salario, vtDias, vtDia, vt, vtDesc, vtLiq: r2(vt - vtDesc), temVa: !!temVa, vaDias, vaFerDias, vaMes, vaBase, va, fixos, extras, descontos, premio, variavel, total: r2(salario + variavel) };
 }
 
 // Despesas e resultado do mês
