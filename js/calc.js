@@ -1,5 +1,5 @@
-import * as E from './escala.js?v=2.57.0';
-import { aplicarReais } from './reais.js?v=2.57.0';
+import * as E from './escala.js?v=2.58.0';
+import { aplicarReais } from './reais.js?v=2.58.0';
 // Regras do Programa de Premiação da Lavagem (Regulamento, Cláusulas 1, 3 e 4)
 // e cálculos do mês. Funções puras: não acessam banco nem tela.
 
@@ -243,6 +243,21 @@ export function diasUteis(mk) { let n = 0; for (let d = 1; d <= diasNoMes(mk); d
 // data de pagamento de prêmios/extras/descontos do mês mk (e do VT do mês seguinte)
 export function diaPagamento(mk) { let [y, m] = mk.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${pad(m)}-01`; }
 
+// lançamento fixo do cadastro: sobre o que incide e quanto dá no mês
+// base 'salario' = salário base; 'minimo' = salário mínimo nacional (insalubridade, CCT cl. 9ª);
+// desconto de VT: 6% do salário base, nunca mais que o VT do mês (Lei 7.418/85)
+export const SALARIO_MINIMO = 1621;
+export const ehFixoVT = (x) => x.sinal === '-' && /\bvt\b|vale.?transp/i.test(x.desc || '');
+export const baseFixo = (x) => x.base || (/insalub|qu[ií]mic/i.test(x.desc || '') ? 'minimo' : 'salario');
+export function calcFixo(x, salMes, cfg, vt) {
+  const sinal = x.sinal === '-' ? '-' : '+', pct = x.tipo === 'pct' ? Number(x.valor) || 0 : null;
+  if (pct == null) return { desc: x.desc, sinal, tipo: 'valor', pct: null, base: null, baseValor: null, valor: r2(x.valor), limite: null };
+  const base = baseFixo(x), minimo = Number(((cfg || {}).cct || {}).minimo) || SALARIO_MINIMO;
+  const baseValor = base === 'minimo' ? minimo : Number(salMes) || 0;
+  let valor = r2(baseValor * pct / 100), limite = null;
+  if (ehFixoVT({ ...x, sinal }) && vt != null) { limite = r2(vt); valor = Math.min(valor, limite); }
+  return { desc: x.desc, sinal, tipo: 'pct', pct, base, baseValor, valor, limite };
+}
 export function folhaFunc(f, pf, folha, cfg, mk, funcs) {
   folha = folha || {};
   const dEsc = mk && funcs ? diasEscala(f, mk, cfg, funcs) : null;
@@ -261,10 +276,7 @@ export function folhaFunc(f, pf, folha, cfg, mk, funcs) {
   const vaMes = Number(f.vaMes) || Number(pv.va) || 0, vaBase = Number(pv.vaDiasBase) || 22;
   const va = temVa ? (folha.vaManual != null ? r2(folha.vaManual) : r2(vaMes / vaBase * vaDias)) : 0;
   const off = folha.fixosOff || [];
-  const fixos = (f.fixos || []).map((x, i) => ({
-    i, desc: x.desc, sinal: x.sinal === '-' ? '-' : '+', tipo: x.tipo, pct: x.tipo === 'pct' ? Number(x.valor) : null,
-    valor: x.tipo === 'pct' ? r2(salMes * (Number(x.valor) || 0) / 100) : r2(x.valor), ativo: !off.includes(i),
-  }));
+  const fixos = (f.fixos || []).map((x, i) => ({ i, ...calcFixo(x, salMes, cfg, vt), ativo: !off.includes(i) }));
   const fx = (sn) => r2(fixos.filter((x) => x.ativo && x.sinal === sn).reduce((a, x) => a + x.valor, 0));
   const extras = r2((folha.extras || []).reduce((a, e) => a + (Number(e.valor) || 0), 0) + fx('+'));
   const descontos = r2((folha.descontos || []).reduce((a, e) => a + (Number(e.valor) || 0), 0) + fx('-'));

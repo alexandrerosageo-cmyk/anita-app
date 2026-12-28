@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.57.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.57.0';
-import * as A from './analise.js?v=2.57.0';
-import * as V from './convenio.js?v=2.57.0';
-import * as K from './cct.js?v=2.57.0';
-import * as P from './ponto.js?v=2.57.0';
-import * as E from './escala.js?v=2.57.0';
-import * as CT from './contas.js?v=2.57.0';
-const PDFM = () => import('./pdfmini.js?v=2.57.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.57.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.57.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.57.0';
+import * as C from './calc.js?v=2.58.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.58.0';
+import * as A from './analise.js?v=2.58.0';
+import * as V from './convenio.js?v=2.58.0';
+import * as K from './cct.js?v=2.58.0';
+import * as P from './ponto.js?v=2.58.0';
+import * as E from './escala.js?v=2.58.0';
+import * as CT from './contas.js?v=2.58.0';
+const PDFM = () => import('./pdfmini.js?v=2.58.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.58.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.58.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.58.0';
 
-const VERSAO = '2.57.0';
+const VERSAO = '2.58.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1006,6 +1006,26 @@ async function pdfPagamento({ linhas, soma, mk, mkProx, diaPg, temVA }) {
 }
 
 // ---------- TELA: equipe / folha ----------
+// cadastro: cada lançamento fixo explicado (sobre o que incide e quanto soma ou desconta por mês)
+function fixosExplicados(f) {
+  const lista = f.fixos || [];
+  if (!lista.length) return '<p class="mini">Ex.: + Gratificação de caixa 10% do salário base · + Insalubridade 20% do salário mínimo · − VT 6% do salário base.</p>';
+  const sal = Number(f.salario) || 0;
+  let mais = 0, menos = 0;
+  const linhas = lista.map((x, i) => {
+    const r = C.calcFixo(x, sal, S.cfg, null), vt = C.ehFixoVT(x);
+    const sobre = r.tipo === 'valor' ? 'valor fixo' : `${pct(r.pct)} do ${r.base === 'minimo' ? `salário mínimo nacional (${brl(r.baseValor)})` : `salário base (${brl(r.baseValor)})`}`;
+    const nota = vt ? `limitado ao VT do mês: com ${brl(f.vtDia || 0)} por dia, desconta no máximo o que ele recebe de VT` : r.base === 'minimo' ? 'não muda se o salário dele mudar; acompanha o salário mínimo' : r.tipo === 'pct' ? 'acompanha o salário base' : '';
+    if (r.sinal === '+') mais += r.valor; else menos += r.valor;
+    const sel = r.tipo === 'pct' ? `<select class="mini-sel" data-fixobase="${f.id}" data-i="${i}"><option value="salario" ${r.base === 'salario' ? 'selected' : ''}>do salário base</option><option value="minimo" ${r.base === 'minimo' ? 'selected' : ''}>do salário mínimo</option></select>` : '';
+    return `<tr><td><b>${r.sinal === '-' ? '− Desconto' : '+ Acrescenta'}: ${esc(x.desc)}</b><small>${sobre}${nota ? ` · ${nota}` : ''}</small>${sel}</td>
+      <td class="r ${r.sinal === '-' ? 'neg' : 'pos'}"><b>${r.sinal === '-' ? '−' : '+'} ${brl(r.valor)}</b><small>por mês</small></td><td><button class="x" data-act="delFixo" data-id="${f.id}" data-i="${i}">✕</button></td></tr>`;
+  }).join('');
+  const liq = C.r2(mais - menos);
+  return `<table class="tab desp fixos-exp"><tbody>${linhas}
+    <tr class="tot"><td>Efeito no mês <small>acrescenta ${brl(mais)} · desconta ${brl(menos)}</small></td><td class="r ${liq < 0 ? 'neg' : 'pos'}"><b>${liq < 0 ? '−' : '+'} ${brl(Math.abs(liq))}</b></td><td></td></tr></tbody></table>
+    <p class="mini">Valores de um mês cheio com o salário base de ${brl(sal)}. Entram todo mês na folha de ${esc((f.nome || '').split(' ')[0])} (na tela da Equipe dá para não lançar num mês). Bases pela CCT e pela lei: caixa 10% do salário (cl. 6ª); insalubridade 20% do salário mínimo nacional (cl. 9ª); VT até 6% do salário base, nunca mais que o VT do mês.</p>`;
+}
 async function telaEquipe(mk) {
   const M = await mes(mk);
   const ap = C.apuraMes(mk, M, S.cfg, S.funcs);
@@ -1065,7 +1085,7 @@ async function telaEquipe(mk) {
           <label>VT: valor por dia (R$)<input data-folha="${f.id}" data-k="vtDia" inputmode="decimal" value="${fmtN(r.vtDia)}"></label>
           <div class="calc">= VT <b>${brl(r.vt)}</b></div>
         </div>
-        ${r.fixos.length ? `<h4>Lançamentos fixos</h4>${r.fixos.map((x) => `<div class="item-folha ${x.ativo ? '' : 'riscado'}"><span>${x.sinal === '+' ? '+' : '−'}</span><span class="fixo-desc">${esc(x.desc)} <span class="tag">fixo${x.pct != null ? ' ' + pct(x.pct) : ''}</span></span><b>${brl(x.valor)}</b><button class="btn link mini" data-act="fixoMes" data-id="${f.id}" data-i="${x.i}">${x.ativo ? 'não lançar' : 'lançar'}</button></div>`).join('')}` : ''}
+        ${r.fixos.length ? `<h4>Lançamentos fixos</h4>${r.fixos.map((x) => `<div class="item-folha ${x.ativo ? '' : 'riscado'}"><span>${x.sinal === '+' ? '+' : '−'}</span><span class="fixo-desc">${esc(x.desc)} <span class="tag">fixo${x.pct != null ? ` ${pct(x.pct)} do ${x.base === 'minimo' ? 'sal. mínimo' : 'sal. base'}${x.limite != null && x.valor >= x.limite ? ' · limitado ao VT' : ''}` : ''}</span></span><b>${brl(x.valor)}</b><button class="btn link mini" data-act="fixoMes" data-id="${f.id}" data-i="${x.i}">${x.ativo ? 'não lançar' : 'lançar'}</button></div>`).join('')}` : ''}
         <h4>Extras</h4>
         ${(fo.extras || []).map((e, i) => item('extras', e, i, '+')).join('') || '<p class="mini">Nenhum extra neste mês.</p>'}
         <button class="btn link" data-act="addFolhaItem" data-id="${f.id}" data-k="extras">+ Extra</button>
@@ -1110,12 +1130,12 @@ async function telaEquipe(mk) {
         <button class="btn grande">Salvar cadastro</button>
       </form>`}
       <h4>Lançamentos fixos todo mês</h4>
-      ${(f.fixos || []).length ? `<table class="tab desp"><tbody>${f.fixos.map((x, i) => `<tr><td>${x.sinal === '-' ? '−' : '+'} ${esc(x.desc)}</td><td class="r">${x.tipo === 'pct' ? pct(x.valor) + ' do salário' : brl(x.valor)} <button class="x" data-act="delFixo" data-id="${f.id}" data-i="${i}">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="mini">Ex.: + Gratificação de caixa 10% · − Adiantamento R$ 500 · − VT 6%.</p>'}
+      ${fixosExplicados(f)}
       <form class="linha fFixo" data-id="${f.id}">
         <select name="sinal" style="max-width:4.2rem"><option value="+">+</option><option value="-">−</option></select>
         <input name="desc" placeholder="Descrição" required>
         <input name="valor" inputmode="decimal" placeholder="valor" required style="max-width:4.8rem">
-        <select name="tipo" style="max-width:5.2rem"><option value="valor">R$</option><option value="pct">% sal.</option></select>
+        <select name="tipo" style="max-width:6.4rem"><option value="valor">R$</option><option value="pct">% do salário base</option><option value="pctMin">% do salário mínimo</option></select>
         <button class="btn">+</button>
       </form>
       ${f.ativo === false && !S.fin ? `<button class="btn link perigo" data-act="excluirFunc" data-id="${f.id}">Excluir funcionário</button>` : ''}
@@ -1158,7 +1178,8 @@ async function telaEquipe(mk) {
   });
   document.querySelectorAll('.fFixo').forEach((fm) => fm.onsubmit = async (ev) => {
     ev.preventDefault(); const fd = new FormData(fm); const f = S.funcs.find((x) => x.id === fm.dataset.id);
-    (f.fixos = f.fixos || []).push({ desc: fd.get('desc').trim(), sinal: fd.get('sinal'), tipo: fd.get('tipo'), valor: num(fd.get('valor')) });
+    const tp = fd.get('tipo');
+    (f.fixos = f.fixos || []).push({ desc: fd.get('desc').trim(), sinal: fd.get('sinal'), tipo: tp === 'pctMin' ? 'pct' : tp, ...(tp === 'pctMin' ? { base: 'minimo' } : tp === 'pct' ? { base: 'salario' } : {}), valor: num(fd.get('valor')) });
     S.fichaAberta = f.id; await salvarFunc(f); toast('Lançamento fixo salvo'); telaEquipe(mk);
   });
   const nf = document.getElementById('fNovoFunc'); if (nf) nf.onsubmit = async (ev) => {
@@ -4321,6 +4342,10 @@ $app.addEventListener('change', async (ev) => {
       else e[k] = num(el.value);
     }
     await salvarCfg(); status('Salvo ✓'); redesenhar(() => telaCCT()); return;
+  }
+  if (el.dataset.fixobase) {
+    const f = S.funcs.find((x) => x.id === el.dataset.fixobase); if (!f || S.leitura) return;
+    f.fixos[+el.dataset.i].base = el.value; S.fichaAberta = f.id; await salvarFunc(f); toast('Base atualizada'); telaEquipe(S.ctxEquipe); return;
   }
   if (el.dataset.folhaProx) {
     const mkP = somaMes(S.ctxEquipe, 1), Mp = await mes(mkP); Mp.folha = Mp.folha || {};

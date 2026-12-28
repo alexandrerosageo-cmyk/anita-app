@@ -547,3 +547,6 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .pg2 td.adi { background: #fff8e6; }
 .pg2 td small, .resumo-folha th small { display: block; font-weight: 400; }
 .pg2 td:first-child { min-width: 7rem; max-width: 11rem; white-space: normal; }
+
+.fixos-exp td small { display: block; color: #666; font-weight: 400; }
+.fixos-exp .mini-sel { font-size: .75rem; margin-top: .2rem; }
