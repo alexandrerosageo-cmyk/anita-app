@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.71.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.71.0';
-import * as A from './analise.js?v=2.71.0';
-import * as V from './convenio.js?v=2.71.0';
-import * as K from './cct.js?v=2.71.0';
-import * as P from './ponto.js?v=2.71.0';
-import * as E from './escala.js?v=2.71.0';
-import * as CT from './contas.js?v=2.71.0';
-const PDFM = () => import('./pdfmini.js?v=2.71.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.71.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.71.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.71.0';
+import * as C from './calc.js?v=2.72.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.72.0';
+import * as A from './analise.js?v=2.72.0';
+import * as V from './convenio.js?v=2.72.0';
+import * as K from './cct.js?v=2.72.0';
+import * as P from './ponto.js?v=2.72.0';
+import * as E from './escala.js?v=2.72.0';
+import * as CT from './contas.js?v=2.72.0';
+const PDFM = () => import('./pdfmini.js?v=2.72.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.72.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.72.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.72.0';
 
-const VERSAO = '2.71.0';
+const VERSAO = '2.72.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -441,7 +441,8 @@ const FIN_CONSULTA = ['hoje', 'sulgas', 'sulgaspdf', 'convpdf'];
 // ---------- roteamento ----------
 async function rotear() {
   if (S.verComo && !(location.hash || '').startsWith('#/')) return; // âncoras dentro da tela do funcionário
-  if (S.verComo && !(location.hash || '').startsWith('#/vercomo/')) { if (S.storeReal) S.store = S.storeReal; S.storeReal = null; if (S.perfilAdmin !== undefined) S.perfil = S.perfilAdmin; S.perfilAdmin = undefined; S.verComo = null; document.querySelectorAll('.vercomo-barra').forEach((b) => b.remove()); }
+  if (S.verComo && S.verComo.tipo === 'nf' && !(location.hash || '').startsWith('#/vercomo/') && !(location.hash || '').startsWith('#/equipe')) { await telaNF(); return; }
+  if (S.verComo && (S.verComo.tipo === 'f' || ((location.hash || '').startsWith('#/equipe') && S.verComo.tipo === 'nf')) && !(location.hash || '').startsWith('#/vercomo/')) restaurarVerComo();
   document.title = 'Estacionamento Anita';
   const [, rota = 'hoje', a, b] = (location.hash || (S.fin ? '#/nfs' : '#/hoje')).split('/');
   if (S.fin) {
@@ -1234,6 +1235,7 @@ async function telaEquipe(mk) {
     ${S.fin ? '' : '<form class="linha" id="fNovoFunc"><input name="nome" placeholder="Novo funcionário" required><button class="btn">+ Adicionar</button></form>'}
   </section>`;
   $app.innerHTML = moldura(corpo, S.fin ? 'Folha de pagamento' : 'Equipe e folha');
+  preencherVerComo().catch(() => {});
   S.ctxEquipe = mk;
 
   document.querySelectorAll('details[data-ficha]').forEach((d) => d.addEventListener('toggle', () => { if (d.open) S.fichaAberta = d.dataset.ficha; else if (S.fichaAberta === d.dataset.ficha) S.fichaAberta = null; }));
@@ -1735,31 +1737,76 @@ function agendarPortal() {
   if (!S.acessos || !S.acessos.length) return; clearTimeout(timerPortal); timerPortal = setTimeout(() => publicarPortais(true).catch(() => {}), 4000);
 }
 
-// ----- ver o app como um funcionário vê (só visualização: nada é salvo) -----
+// ----- ver o app como qualquer pessoa vê: funcionário, emissora de notas/financeiro, sócio (só visualização: nada é salvo) -----
+// #/vercomo/f:<funcId> · #/vercomo/nf:<email> · #/vercomo/s:<email>
 const ESCRITAS = /^(set|del|add|upd|marcar|trocar|criar|registrar|sair|setHora|setMesclando)/;
-async function telaVerComo(fid) {
-  const f = S.funcs.find((x) => x.id === fid); if (!f) { location.hash = '#/equipe'; return; }
-  let ac = null; try { ac = (await S.store.list('equipeAcesso')).find((a) => a.funcId === fid) || null; } catch (e) { /* sem acessos */ }
-  const real = S.storeReal || S.store;
-  S.storeReal = real;
-  S.store = new Proxy(real, { get(t, k) {
+function storeSoLeitura(real) {
+  return new Proxy(real, { get(t, k) {
     const v = t[k];
     if (typeof v === 'function' && typeof k === 'string' && ESCRITAS.test(k)) return async () => { toast('Modo visualização: nada é salvo', true); throw new Error('Modo visualização'); };
     return typeof v === 'function' ? v.bind(t) : v;
   } });
-  S.perfilAdmin = S.perfilAdmin || S.perfil; S.verComo = fid;
-  S.perfil = { ...(ac || {}), funcId: fid, nome: (ac && ac.nome) || f.nome };
-  try { await telaFuncionario(); } catch (e) { $app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
+}
+function barraVerComo(txt) {
+  document.querySelectorAll('.vercomo-barra').forEach((x) => x.remove());
   const barra = document.createElement('div'); barra.className = 'vercomo-barra';
-  barra.innerHTML = `👁 Vendo o app como <b>${esc(f.nome)}</b>${ac ? '' : ' (ainda sem acesso criado)'} · só visualização <button class="btn" id="verComoSair">Voltar ao administrador</button>`;
+  barra.innerHTML = `👁 Vendo o app como <b>${esc(txt)}</b> · só visualização <button class="btn" id="verComoSair">Voltar ao administrador</button>`;
   document.body.prepend(barra);
   document.getElementById('verComoSair').onclick = () => sairVerComo();
 }
+async function telaVerComo(arg) {
+  const [tipo, ...resto] = decodeURIComponent(arg || '').split(':'), id = resto.join(':');
+  if (!S.verComo) S.salvoVerComo = { store: S.store, perfil: S.perfil, fin: S.fin, socio: S.socio, leitura: S.leitura, nfPerfil: S.nfPerfil };
+  const sv = S.salvoVerComo;
+  S.store = storeSoLeitura(sv.store);
+  if (tipo === 'f' || (!resto.length && tipo)) {
+    const fid = resto.length ? id : tipo, f = S.funcs.find((x) => x.id === fid); if (!f) { sairVerComo(); return; }
+    let ac = null; try { ac = (await sv.store.list('equipeAcesso')).find((x) => x.funcId === fid) || null; } catch (e) { /* sem acessos */ }
+    S.verComo = { tipo: 'f', id: fid };
+    S.perfil = { ...(ac || {}), funcId: fid, nome: (ac && ac.nome) || f.nome };
+    try { await telaFuncionario(); } catch (e) { $app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
+    barraVerComo(`${f.nome}${ac ? '' : ' (ainda sem acesso criado)'}`); return;
+  }
+  if (tipo === 'nf') {
+    let p = null; try { p = (await sv.store.list('perfisNF')).find((x) => (x.email || x.id || '').toLowerCase() === id.toLowerCase()) || null; } catch (e) { /* sem perfis */ }
+    if (!p) { toast('Perfil não encontrado', true); sairVerComo(); return; }
+    S.nfPerfil = { ...p, email: p.email || p.id };
+    if (p.financeiro === true) { S.verComo = { tipo: 'fin', id }; S.fin = true; barraVerComo(`${p.nome || id} (notas fiscais e financeiro)`); location.hash = '#/nfs'; return; }
+    S.verComo = { tipo: 'nf', id }; barraVerComo(`${p.nome || id} (notas fiscais)`);
+    try { await telaNF(); } catch (e) { $app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
+    return;
+  }
+  if (tipo === 's') {
+    let so = null; try { so = (await sv.store.list('socios')).find((x) => (x.email || x.id || '').toLowerCase() === id.toLowerCase()) || null; } catch (e) { /* sem sócios */ }
+    if (!so) { toast('Sócio não encontrado', true); sairVerComo(); return; }
+    S.verComo = { tipo: 's', id }; S.socio = so;
+    if (!so.podeEditar) { S.leitura = true; document.body.classList.add('leitura'); }
+    barraVerComo(`${so.nome || id} (sócio${so.podeEditar ? '' : ', só visualização'})`); location.hash = '#/hoje'; return;
+  }
+  sairVerComo();
+}
+function restaurarVerComo() {
+  const sv = S.salvoVerComo;
+  if (sv) { S.store = sv.store; S.perfil = sv.perfil; S.fin = sv.fin; S.socio = sv.socio; S.leitura = sv.leitura; S.nfPerfil = sv.nfPerfil; document.body.classList.toggle('leitura', !!sv.leitura); }
+  S.salvoVerComo = null; S.verComo = null;
+  document.querySelectorAll('.vercomo-barra').forEach((x) => x.remove());
+}
 function sairVerComo() {
-  if (S.storeReal) S.store = S.storeReal; S.storeReal = null;
-  if (S.perfilAdmin !== undefined) S.perfil = S.perfilAdmin; S.perfilAdmin = undefined; S.verComo = null;
-  document.querySelectorAll('.vercomo-barra').forEach((b) => b.remove());
+  const sv = S.salvoVerComo;
+  if (sv) { S.store = sv.store; S.perfil = sv.perfil; S.fin = sv.fin; S.socio = sv.socio; S.leitura = sv.leitura; S.nfPerfil = sv.nfPerfil; document.body.classList.toggle('leitura', !!sv.leitura); }
+  S.salvoVerComo = null; S.verComo = null;
+  document.querySelectorAll('.vercomo-barra').forEach((x) => x.remove());
   location.hash = '#/equipe'; rotear();
+}
+// lista de quem dá para ver (funcionários, perfis de nota fiscal/financeiro e sócios)
+async function preencherVerComo() {
+  const sel = document.getElementById('verComoSel'); if (!sel) return;
+  let nfs = [], socios = []; try { nfs = await S.store.list('perfisNF'); } catch (e) { /* sem acesso */ } try { socios = await S.store.list('socios'); } catch (e) { /* sem acesso */ }
+  const grupo = (rot, itens) => (itens.length ? `<optgroup label="${rot}">${itens.join('')}</optgroup>` : '');
+  sel.innerHTML = '<option value="">👁 Ver o app como…</option>'
+    + grupo('Funcionários', S.funcs.filter((f) => f.ativo !== false).map((f) => `<option value="f:${esc(f.id)}">${esc(f.nome)}</option>`))
+    + grupo('Notas fiscais / administrativo', nfs.map((p) => `<option value="nf:${esc(p.email || p.id)}">${esc(p.nome || p.email || p.id)}${p.financeiro ? ' (com financeiro)' : ''}</option>`))
+    + grupo('Sócios', socios.map((x) => `<option value="s:${esc(x.email || x.id)}">${esc(x.nome || x.email || x.id)}</option>`));
 }
 // ----- banco de horas de toda a equipe: #/banco/AAAA-MM -----
 async function telaBanco(mk) {
@@ -1923,7 +1970,7 @@ async function iniciarFuncionario(perfil) {
   document.title = 'Meu ponto · Anita';
   await telaFuncionario();
   if (perfil.nf) S.nfVigiaStatus = 'emitida';
-  if (perfil.nf) vigiarNF('anita.nfVistosFunc', (n) => n.status === 'emitida', () => telaFuncionario(), (k) => (k === 1 ? 'Nota fiscal pronta' : `${k} notas fiscais prontas`), 'Abra o app do Anita para enviar ao cliente.');
+  if (perfil.nf) vigiarNF('anita.nfVistosFunc', (n) => n.status === 'emitida' && n.solicitante && n.solicitante !== 'adm', () => telaFuncionario(), (k) => (k === 1 ? 'Nota fiscal pronta' : `${k} notas fiscais prontas`), 'Abra o app do Anita para enviar ao cliente.');
 }
 // calendário visual no app do funcionário: os dias dele coloridos, os colegas em cinza
 function calFuncHTML(es, pf) {
@@ -1977,7 +2024,7 @@ function tabPagto(pg) {
     ${lin('<b>Total no PIX</b>', `<b>${brl(pg.total)}</b>`, 'tot')}
     ${pg.va && !pg.vaPix ? lin(`Vale-alimentação no cartão de benefício<small>${pg.vaDias} dias${pg.vaFerDias ? ` (${pg.vaFerDias} de férias)` : ''}</small>`, brl(pg.va)) : ''}
   </tbody></table>
-  <p class="mini">Pago por PIX no dia ${dataBR(pg.diaPg)}${pg.va && !pg.vaPix ? '; o vale-alimentação vai no cartão' : ''}. O salário de ${nM}${pg.gratifFora ? ' e as gratificações (caixa, insalubridade)' : ''} vêm na folha de pagamento, à parte. Dúvidas: fale com o Alexandre.</p>`;
+  <p class="mini">Pago por PIX no dia ${dataBR(pg.diaPg)}${pg.va && !pg.vaPix ? '; o vale-alimentação vai no cartão' : ''}. O salário de ${nM}${pg.gratifFora ? ' e as gratificações (caixa, insalubridade) vêm' : ' vem'} na folha de pagamento, à parte. Dúvidas: fale com o Alexandre.</p>`;
 }
 async function telaFuncionario(msg) {
   const pf = S.perfil, hoje = hojeISO();
@@ -1986,6 +2033,7 @@ async function telaFuncionario(msg) {
   try { portal = await S.store.get('portal', pf.funcId); } catch (e) { /* ainda não publicado */ }
   let nfs = [];
   if (pf.nf) { try { const [ab, rec] = await Promise.all([S.store.consulta('nfs', [['status', 'in', ['pendente', 'emitida']]]), S.store.consulta('nfs', [['criado', '>=', diasAtras(45)]])]); nfs = juntarPorId(ab, rec); } catch (e) { /* acesso às notas ainda não liberado */ } }
+  nfs = nfs.filter((n) => n.solicitante && n.solicitante !== 'adm'); // só as pedidas pela equipe (as da administração ficam de fora)
   S.nfCache = nfs;
   let cxNotas = [];
   if (pf.caixa) { try { cxNotas = await S.store.consulta('caixaNotas', [['dia', '>=', E.addDias(hojeISO(), -5)]]); } catch (e) { /* acesso ao livro ainda não liberado */ } }
@@ -4586,7 +4634,7 @@ $app.addEventListener('change', async (ev) => {
     }
     await salvarCfg(); status('Salvo ✓'); redesenhar(() => telaCCT()); return;
   }
-  if (el.id === 'verComoSel') { if (el.value) location.hash = `#/vercomo/${el.value}`; return; }
+  if (el.id === 'verComoSel') { if (el.value) location.hash = `#/vercomo/${encodeURIComponent(el.value)}`; return; }
   if (el.dataset.gratif) {
     if (S.leitura) return;
     const mk = el.dataset.gratif, M = await mes(mk); M.gratifFora = !el.checked;
