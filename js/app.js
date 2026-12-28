@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.53.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.53.0';
-import * as A from './analise.js?v=2.53.0';
-import * as V from './convenio.js?v=2.53.0';
-import * as K from './cct.js?v=2.53.0';
-import * as P from './ponto.js?v=2.53.0';
-import * as E from './escala.js?v=2.53.0';
-import * as CT from './contas.js?v=2.53.0';
-const PDFM = () => import('./pdfmini.js?v=2.53.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.53.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.53.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.53.0';
+import * as C from './calc.js?v=2.54.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.54.0';
+import * as A from './analise.js?v=2.54.0';
+import * as V from './convenio.js?v=2.54.0';
+import * as K from './cct.js?v=2.54.0';
+import * as P from './ponto.js?v=2.54.0';
+import * as E from './escala.js?v=2.54.0';
+import * as CT from './contas.js?v=2.54.0';
+const PDFM = () => import('./pdfmini.js?v=2.54.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.54.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.54.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.54.0';
 
-const VERSAO = '2.53.0';
+const VERSAO = '2.54.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1425,7 +1425,7 @@ async function publicarPortais(silencioso) {
   for (const fid of new Set(S.acessos.map((a) => a.funcId))) {
     const f = S.funcs.find((x) => x.id === fid); if (!f) continue;
     const doc = { nome: f.nome, horario: horarioEfetivo(f, E.addDias(hojeISO(), -35), E.addDias(hojeISO(), 70)), escala: escalaParaFunc(f), atualizado: new Date().toISOString(), meses: {} };
-    for (const mk of meses) doc.meses[mk] = { ...valoresFunc(f, mk, dados[mk].M, dados[mk].ap, dados[mk].Mp), banco: await bancoHoras(f, mk) };
+    for (const mk of meses) doc.meses[mk] = { ...valoresFunc(f, mk, dados[mk].M, dados[mk].ap, dados[mk].Mp), banco: await bancoAcumulado(f, mk) };
     doc.pagamentos = pagos.filter((x) => x.pp.linhas && x.pp.linhas[fid]).map((x) => ({ mk: x.mk, diaPg: x.pp.diaPg, mkVt: x.pp.mkVt, gerado: x.pp.gerado, ...x.pp.linhas[fid] }));
     doc.telefone = f.telefone || '';
     doc.servicos = (S.cfg.precos || []).filter((p) => p.nome && Number(p.valor) > 0).map((p) => ({ nome: p.nome, valor: Number(p.valor) })).sort((a, b) => a.valor - b.valor);
@@ -1514,7 +1514,28 @@ async function bancoHoras(f, mk) {
     pagoMin += pg; saldo += sd.saldo - pg; dias++; livres.push({ iso: d.dia, livre: sd.saldo - pg });
   }
   const cs = compensaSabados(livres, h);
-  return { saldo: saldo - cs.total, dias, pagoMin, compSabado: cs.total, faltaSabado: cs.falta };
+  const uso = usosBanco(f, mk, M);
+  return { saldo: saldo - cs.total - uso.total, dias, pagoMin, compSabado: cs.total, faltaSabado: cs.falta, usado: uso.total, usos: uso.lista };
+}
+// o banco de horas acumula de dezembro/2026 em diante: saldo de cada mês somado aos anteriores
+const BANCO_DESDE = '2026-12';
+async function bancoAcumulado(f, mk) {
+  const ini = f.admissao && mkDe(f.admissao) > BANCO_DESDE ? mkDe(f.admissao) : BANCO_DESDE;
+  let total = 0, mes0 = null;
+  for (let m = ini; m <= mk; m = somaMes(m, 1)) { const b = await bancoHoras(f, m); total += b.saldo; if (m === mk) mes0 = b; }
+  return { ...(mes0 || { saldo: 0, dias: 0 }), acumulado: total, anterior: total - (mes0 ? mes0.saldo : 0), desde: ini };
+}
+// horas tiradas do banco no mês: lançadas no ponto (M.folha[fid].bancoUso) e dias em que não abrimos marcados "desconta do banco"
+function usosBanco(f, mk, M) {
+  const lista = [], ctx = ctxEscala(), p = ctx.pessoas.find((x) => x.id === f.id) || E.pessoaDe(f);
+  for (const u of (((M.folha || {})[f.id] || {}).bancoUso) || []) lista.push({ ...u, min: Math.max(0, Number(u.min) || 0) });
+  for (const [iso, v] of Object.entries(ctx.fechados || {})) {
+    if (v !== 'banco' || !iso.startsWith(mk) || iso > hojeISO()) continue;
+    const fe = { ...ctx.fechados }; delete fe[iso];
+    const r = E.diaDe(p, iso, { ...ctx, fechados: fe });
+    if (r.t && r.t.trab) lista.push({ dia: iso, min: r.t.trab, motivo: 'não abrimos (desconta do banco)', auto: true });
+  }
+  return { lista, total: lista.reduce((a, u) => a + u.min, 0) };
 }
 // paga como extra parte (ou todo) do saldo do dia; o restante fica no banco de horas
 async function definirExtra(fid, dia, min) {
@@ -1560,13 +1581,15 @@ async function telaPontoEquipe(mk) {
     const trab = linhas.reduce((a, l) => a + l.trab, 0), prev = linhas.reduce((a, l) => a + l.previsto, 0);
     const nSemAlm = linhas.filter((l) => l.semAlmoco).length, nInc = linhas.filter((l) => l.incompleto).length;
     const cs = compensaSabados(linhas.filter((l) => l.dd.marcas.length).map((l) => ({ iso: l.iso, livre: l.saldo - l.pagoMin })), h);
-    const banco = linhas.filter((l) => l.dd.marcas.length).reduce((a, l) => a + l.saldo - l.pagoMin, 0) - cs.total;
+    const uso = usosBanco(f, mk, M), acum = await bancoAcumulado(f, mk);
+    const banco = linhas.filter((l) => l.dd.marcas.length).reduce((a, l) => a + l.saldo - l.pagoMin, 0) - cs.total - uso.total;
     for (const l of linhas) { const dow = new Date(l.iso + 'T12:00').getDay(); if (dow === 6 && l.dd.marcas.length) { const w = cs.porSemana[E.addDias(l.iso, -5)]; if (w) l.sabComp = w; } }
     const pagoR = linhas.filter((l) => l.pago).reduce((a, l) => a + (((M.folha[f.id].extras.find((e) => e.ponto === l.iso)) || {}).valor || 0), 0);
     const cel = (l, k) => { const x = l.dd.por[k]; return `<input type="time" class="hora-in ${x && x.ok === false ? 'neg' : ''} ${x && x.manual ? 'manual' : ''}" data-pm="${f.id}" data-dia="${l.iso}" data-tipo="${k}" data-id="${x ? x.id : ''}" value="${x ? P.horaDe(x.ts) : ''}" title="${x ? (x.manual ? 'ajustado pelo administrador' : x.dist != null ? `${x.dist} m do local` : '') : 'sem marcação'}">`; };
     blocos.push(`<section class="card" id="pt-${f.id}"><h3>${esc(f.nome)} <small>${temH ? esc(resumoHorario(f)) : '<span class="neg">sem horário: cadastre na ficha (Equipe)</span>'}</small></h3>
       <div class="kpis"><div class="kpi"><small>Trabalhado</small><b>${P.fmtHoras(trab)}</b><small>previsto ${P.fmtHoras(prev)}</small></div>
-        <div class="kpi"><small>Banco de horas</small><b class="${banco > 0 ? 'pos' : banco < 0 ? 'neg' : ''}">${P.fmtSaldo(banco)}</b><small>no mês${cs.falta ? ` · sábados: ${P.fmtHoras(cs.total)} de ${P.fmtHoras(cs.falta)} compensadas` : ''}</small></div>
+        <div class="kpi"><small>Banco de horas</small><b class="${banco > 0 ? 'pos' : banco < 0 ? 'neg' : ''}">${P.fmtSaldo(banco)}</b><small>no mês${cs.falta ? ` · sábados: ${P.fmtHoras(cs.total)} de ${P.fmtHoras(cs.falta)} compensadas` : ''}${uso.total ? ` · usado ${P.fmtHoras(uso.total)}` : ''}</small></div>
+        <div class="kpi"><small>Saldo acumulado</small><b class="${acum.acumulado > 0 ? 'pos' : acum.acumulado < 0 ? 'neg' : ''}">${P.fmtSaldo(acum.acumulado)}</b><small>desde ${nomeMes(acum.desde).split(' ')[0]}${acum.anterior ? ` · vinha com ${P.fmtSaldo(acum.anterior)}` : ''}</small></div>
         <div class="kpi"><small>Pago como extra</small><b>${brl(pagoR)}</b></div></div>
       ${nSemAlm || nInc ? `<p class="mini alerta">⚠ ${nSemAlm ? `${nSemAlm} dia${nSemAlm > 1 ? 's' : ''} sem marcar o almoço (o intervalo previsto foi descontado do banco)` : ''}${nSemAlm && nInc ? ' · ' : ''}${nInc ? `${nInc} dia${nInc > 1 ? 's' : ''} com marcação incompleta` : ''}. Linhas em amarelo: confira e corrija se for o caso.</p>` : ''}
       ${linhas.length ? `<div class="rola"><table class="tab ponto-tab"><thead><tr><th>Dia</th><th>Entr.</th><th>Alm.</th><th>Volta</th><th>Saída</th><th class="r">Trab.</th><th class="r">Saldo</th><th>Extra</th></tr></thead><tbody>
@@ -1575,6 +1598,11 @@ async function telaPontoEquipe(mk) {
         <td>${l.saldo > 0 || l.pago ? `<div class="extra-cel"><input class="hora-in" inputmode="numeric" data-pextra="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}" value="${l.pagoMin ? P.minParaHora(l.pagoMin) : ''}" placeholder="0:00" title="horas a pagar (até ${P.fmtHoras(Math.max(0, l.saldo))})"><button class="btn link mini" data-act="extraTudo" data-f="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}">tudo</button>
           <small>${l.pagoMin ? `paga ${P.fmtHoras(l.pagoMin)} = ${brl(l.pagoValor)}${l.saldo - l.pagoMin > 0 ? ` · banco ${P.fmtHoras(l.saldo - l.pagoMin)}` : ''}` : `tudo no banco · pagar tudo: ${brl(P.valorExtra(Math.max(0, l.saldo), f.salario, S.divisorHora))}`}</small></div>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="mini">Nenhum dia de expediente neste mês até hoje.</p>'}
+      <details class="banco-uso"><summary>⏱ Usar banco de horas${uso.lista.length ? ` <small>(${uso.lista.length} neste mês)</small>` : ''}</summary>
+        ${uso.lista.map((u) => `<div class="item-folha"><span>${dataBR(u.dia).slice(0, 5)}</span><span class="fixo-desc">−${P.fmtHoras(u.min)}${u.motivo ? ` · ${esc(u.motivo)}` : ''}</span>${u.auto ? '<small>pelo calendário</small>' : S.leitura ? '' : `<button class="btn link mini perigo" data-act="bancoUsoDel" data-f="${f.id}" data-dia="${u.dia}" data-mk="${mk}">remover</button>`}</div>`).join('')}
+        ${S.leitura ? '' : `<form class="fBancoUso linha" data-f="${f.id}" data-mk="${mk}"><input type="date" name="dia" required min="${mk}-01" max="${mk}-${C.pad(ultimo)}"><input name="horas" class="hora-in" placeholder="dia todo" title="horas a tirar do banco (ex.: 2:00); vazio = o dia inteiro previsto na escala"><input name="motivo" placeholder="motivo (ex.: folga compensada)"><button class="btn">Lançar</button></form>
+        <p class="mini">Folga ou saída mais cedo combinada: as horas saem do saldo acumulado. Vazio em horas = o dia inteiro previsto na escala dele.</p>`}
+      </details>
     </section>`);
   }
   const ac = (f) => S.acessos.find((a) => a.funcId === f.id);
@@ -1611,6 +1639,19 @@ async function telaPontoEquipe(mk) {
   <p class="mini">Controle interno de jornada. Empresas com até 20 empregados não são obrigadas a ter ponto; para usar como registro oficial (REP-P), confirmem com o contador. Banco de horas precisa de acordo escrito com o funcionário (CCT, cl. 27ª: compensação em até 360 dias).</p>`;
   $app.innerHTML = moldura(corpo, 'Ponto da equipe');
   ligarTolEsp();
+  document.querySelectorAll('.fBancoUso').forEach((fm) => fm.onsubmit = async (ev) => {
+    ev.preventDefault(); if (S.leitura) return;
+    const fd = new FormData(fm), fid = fm.dataset.f, dia = fd.get('dia'), f = S.funcs.find((x) => x.id === fid);
+    if (!dia || !f) return;
+    let min = lerDuracao(fd.get('horas'));
+    if (!min) { const ctx = ctxEscala(), p = ctx.pessoas.find((x) => x.id === fid) || E.pessoaDe(f), r = E.diaDe(p, dia, ctx); min = r.t ? r.t.trab : 0; }
+    if (!min) return toast('Esse dia não tem expediente na escala: informe as horas', true);
+    const M = await mes(mkDe(dia)); M.folha = M.folha || {}; const fo = M.folha[fid] = M.folha[fid] || {};
+    fo.bancoUso = [...(fo.bancoUso || []).filter((u) => u.dia !== dia), { dia, min, motivo: String(fd.get('motivo') || '').trim() }];
+    M.folhaApp = true; salvarMes(mkDe(dia)); await gravarMes(mkDe(dia)).catch(() => {}); agendarPortal();
+    const ac = await bancoAcumulado(f, mkDe(dia)).catch(() => null);
+    toast(`${P.fmtHoras(min)} tiradas do banco de ${f.nome.split(' ')[0]}${ac && ac.acumulado < 0 ? ` · atenção: saldo ficou ${P.fmtSaldo(ac.acumulado)} (ele fica devendo horas)` : ''}`, ac && ac.acumulado < 0); redesenhar(() => telaPontoEquipe(S.ctxPonto));
+  });
   S.ctxPonto = mk;
   document.querySelectorAll('.fAcesso').forEach((fm) => fm.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -1703,10 +1744,11 @@ async function telaFuncionario(msg) {
       if (!bm && !v.extrasHoras) return '';
       return `<div class="banco"><b>⏱ Banco de horas</b>
         <div class="kpis"><div class="kpi"><small>${nomeMes(mkDe(hoje)).split(' ')[0]}</small><b class="${bm && bm.saldo > 0 ? 'pos' : bm && bm.saldo < 0 ? 'neg' : ''}">${P.fmtSaldo(bm ? bm.saldo : 0)}</b><small>${bm ? bm.dias : 0} ${bm && bm.dias === 1 ? "dia" : "dias"} com ponto</small></div>
-        ${ba ? `<div class="kpi"><small>${nomeMes(somaMes(mkDe(hoje), -1)).split(' ')[0]}</small><b class="${ba.saldo > 0 ? 'pos' : ba.saldo < 0 ? 'neg' : ''}">${P.fmtSaldo(ba.saldo)}</b><small>mês anterior</small></div>` : ''}</div>
+        ${bm && bm.acumulado != null ? `<div class="kpi"><small>Saldo acumulado</small><b class="${bm.acumulado > 0 ? 'pos' : bm.acumulado < 0 ? 'neg' : ''}">${P.fmtSaldo(bm.acumulado)}</b><small>desde ${nomeMes(bm.desde || '2026-12').split(' ')[0]}</small></div>` : ba ? `<div class="kpi"><small>${nomeMes(somaMes(mkDe(hoje), -1)).split(' ')[0]}</small><b class="${ba.saldo > 0 ? 'pos' : ba.saldo < 0 ? 'neg' : ''}">${P.fmtSaldo(ba.saldo)}</b><small>mês anterior</small></div>` : ''}</div>
+        ${bm && (bm.usos || []).length ? `<p class="mini">Usado do banco neste mês: ${bm.usos.map((u) => `${dataBR(u.dia).slice(0, 5)} ${P.fmtHoras(u.min)}${u.motivo ? ` (${esc(u.motivo)})` : ''}`).join(' · ')}</p>` : ''}
         ${v.extrasHoras ? `<p class="mini">Horas extras aprovadas para pagamento no mês: <b>${brl(v.extrasHoras)}</b>.</p>` : ''}
         ${bm && bm.faltaSabado ? `<p class="mini">Sábado mais curto: neste mês ${P.fmtHoras(bm.faltaSabado)} a compensar, ${P.fmtHoras(bm.compSabado || 0)} já compensadas com horas a mais (ex.: cobrindo a folga de um colega).</p>` : ''}
-        <p class="mini">Saldo = horas trabalhadas − horas previstas na sua escala. As horas a mais do mês primeiro compensam o sábado mais curto; o que passar disso vai para o banco. O banco nunca fica negativo por causa do sábado.</p></div>`;
+        <p class="mini">Saldo = horas trabalhadas − horas previstas na sua escala. As horas a mais do mês primeiro compensam o sábado mais curto; o que passar disso vai para o banco. O banco nunca fica negativo por causa do sábado. O saldo acumula de um mês para o outro e pode ser usado nos meses seguintes (folgas ou saídas combinadas com o Alexandre).</p></div>`;
     })()}
     <p class="mini">Premiação e bônus são pagos no dia ${dataBR(v.diaPg).slice(0, 5)}. Atualizado às ${new Date(portal.atualizado).toLocaleTimeString('pt-BR').slice(0, 5)} de ${new Date(portal.atualizado).toLocaleDateString('pt-BR').slice(0, 5)}.</p>`
     : '<p class="mini">Os números do dia ainda não foram publicados.</p>';
@@ -1849,7 +1891,7 @@ async function telaCalendario(mk) {
     for (let d = 1; d <= n; d++) {
       const iso = `${m}-${String(d).padStart(2, '0')}`, x = diaEscala(iso, ctx);
       const cls = x.tipo !== 'aberto' ? x.tipo : `${new Date(iso + 'T12:00').getDay() === 6 || x.esp ? 'sab' : ''} ${x.esp ? 'esp' : ''} ${x.alerta ? 'alerta' : ''}`;
-      const corpo = x.tipo === 'domingo' ? '' : x.tipo === 'fechado' ? '<i>fechado</i>'
+      const corpo = x.tipo === 'domingo' ? '' : x.tipo === 'fechado' ? `<i>fechado${ctx.fechados[iso] === 'banco' ? ' ⏱' : ''}</i>`
         : (x.esp ? '<i class="cal-esp">hor. sáb.</i>' : '') + x.trab.map((t) => `<span class="cal-p ${t.motivo === 'folga trabalhada' ? 'ftrab' : ''}" style="background:${cor[t.p.id]}">${esc(ini(t.p).slice(0, 3))}${t.motivo === 'folga trabalhada' ? '★' : ''}</span>`).join('') + x.ferias.map((p) => `<span class="cal-p fer" style="color:${cor[p.id]}">🏖${esc(ini(p).slice(0, 3))}</span>`).join('');
       cels += `<button class="cal-d ${cls} ${S.calDia === iso ? 'sel' : ''}" data-act="calDia" data-dia="${iso}"><b>${d}</b>${corpo}</button>`;
     }
@@ -1858,12 +1900,12 @@ async function telaCalendario(mk) {
   const det = (() => {
     const iso = S.calDia; if (!iso || !meses.includes(iso.slice(0, 7))) return '<p class="mini">Toque num dia para ver os horários.</p>';
     const x = diaEscala(iso, ctx), dw = new Date(iso + 'T12:00').getDay(), nomeD = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][dw];
-    const atual = x.tipo === 'fechado' ? 'fechado' : x.esp ? 'sabado' : dw === 0 ? 'fechado' : 'normal';
+    const atual = x.tipo === 'fechado' ? (ctx.fechados[iso] === 'banco' ? 'fechadoBanco' : 'fechado') : x.esp ? 'sabado' : dw === 0 ? 'fechado' : 'normal';
     const op = (t, txt) => `<button class="chip ${atual === t ? 'on' : ''}" data-act="calTipo" data-dia="${iso}" data-tipo="${t}">${txt}</button>`;
-    const opcoes = S.leitura ? '' : `<div class="esc-chips cal-ops">${dw === 0 ? '' : op('normal', dw === 6 ? '✅ Abrimos (sábado)' : '✅ Dia normal')}${op('fechado', '🚫 Não abrimos')}${dw === 6 ? '' : op('sabado', '🕘 Horário de sábado / feriado')}</div>`;
+    const opcoes = S.leitura ? '' : `<div class="esc-chips cal-ops">${dw === 0 ? '' : op('normal', dw === 6 ? '✅ Abrimos (sábado)' : '✅ Dia normal')}${op('fechado', '🚫 Não abrimos')}${dw === 0 ? '' : op('fechadoBanco', '🚫 Não abrimos · desconta do banco de horas')}${dw === 6 ? '' : op('sabado', '🕘 Horário de sábado / feriado')}</div>`;
     // quem trabalha no sábado ou no feriado com horário de sábado: tocar para incluir ou tirar
     const quem = S.leitura || !(dw === 6 || x.esp) || x.tipo !== 'aberto' ? '' : `<div class="esc-chips"><small>Quem trabalha:</small>${ctx.pessoas.map((p) => { const fer = (x.ferias || []).some((q) => q.id === p.id), on = (x.trab || []).some((t) => t.p.id === p.id); return `<button class="chip ${on ? 'on' : ''}" data-act="calPessoa" data-dia="${iso}" data-id="${p.id}" ${fer ? 'disabled' : ''}>${fer ? '🏖 ' : ''}${esc(ini(p))}</button>`; }).join('')}</div>`;
-    if (x.tipo !== 'aberto') return `<p><b>${nomeD} ${dataBR(iso)}</b>: ${x.tipo === 'fechado' ? 'não abrimos' : 'fechado (domingo)'}</p>${opcoes}`;
+    if (x.tipo !== 'aberto') return `<p><b>${nomeD} ${dataBR(iso)}</b>: ${x.tipo === 'fechado' ? `não abrimos${ctx.fechados[iso] === 'banco' ? ' · as horas previstas de cada um saem do banco de horas (quem está de férias não)' : ''}` : 'fechado (domingo)'}</p>${opcoes}`;
     return `<p><b>${nomeD} ${dataBR(iso)}</b>${x.esp ? ' · <b>horário de sábado / feriado</b>' : ''}${x.alerta ? ` <span class="neg">⚠ ${x.alerta}</span>` : ''}</p>${opcoes}${quem}
       ${x.trab.map((t) => `<div class="cal-lin"><span class="cal-p" style="background:${cor[t.p.id]}">${esc(ini(t.p))}</span> ${E.mh(t.t.e)}–${E.mh(t.t.s)} <small>${t.p.atende ? 'atendente' : 'lavador'}${t.motivo === 'cobre férias' ? ' · cobre férias' : t.motivo === 'folga trabalhada' ? ` · <b>trabalha na folga</b> (${t.de && ctx.pessoas.find((q) => q.id === t.de) ? `férias de ${esc(ini(ctx.pessoas.find((q) => q.id === t.de)))}` : 'férias'}; ${t.forma === 'extra' ? 'paga como extra' : 'vai para o banco'})` : t.motivo === 'cobertura' ? ' · cobre folga' : ''}</small></div>`).join('')}
       ${x.ferias.length ? `<p class="mini">🏖 De férias: ${x.ferias.map((p) => esc(ini(p))).join(', ')}</p>` : ''}
@@ -3693,8 +3735,8 @@ $app.addEventListener('click', async (ev) => {
       const tinha = ce.sabados[dia] || [], estavaFechado = !!ce.fechados[dia];
       let aviso = '';
       delete ce.especiais[dia];
-      if (tipo === 'fechado') {
-        ce.fechados[dia] = true;
+      if (tipo === 'fechado' || tipo === 'fechadoBanco') {
+        ce.fechados[dia] = tipo === 'fechadoBanco' ? 'banco' : true;
         if (ehSab) { delete ce.sabados[dia]; if (tinha.length) aviso = reorganizarSabados(ce, E.addDias(dia, 1)); }
       } else {
         delete ce.fechados[dia];
@@ -3707,8 +3749,13 @@ $app.addEventListener('click', async (ev) => {
         }
       }
       S.cfg.escala = ce; await salvarCfg(); agendarPortal();
-      toast(aviso || (tipo === 'fechado' ? 'Marcado: não abrimos' : tipo === 'sabado' ? 'Marcado: horário de sábado / feriado' : 'Marcado: dia normal'));
+      toast(aviso || (tipo === 'fechadoBanco' ? 'Marcado: não abrimos, descontando do banco de horas' : tipo === 'fechado' ? 'Marcado: não abrimos' : tipo === 'sabado' ? 'Marcado: horário de sábado / feriado' : 'Marcado: dia normal'));
       S.calDia = dia; telaCalendario(location.hash.split('/')[2] || dia.slice(0, 7)); break;
+    }
+    case 'bancoUsoDel': {
+      const M = await mes(el.dataset.mk), fo = ((M.folha || {})[el.dataset.f]) || {};
+      fo.bancoUso = (fo.bancoUso || []).filter((u) => u.dia !== el.dataset.dia);
+      salvarMes(el.dataset.mk); await gravarMes(el.dataset.mk).catch(() => {}); agendarPortal(); redesenhar(() => telaPontoEquipe(S.ctxPonto)); break;
     }
     case 'calPessoa': {
       const ce = cfgEscala(), dia = el.dataset.dia, id = el.dataset.id;
