@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.72.1';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.72.1';
-import * as A from './analise.js?v=2.72.1';
-import * as V from './convenio.js?v=2.72.1';
-import * as K from './cct.js?v=2.72.1';
-import * as P from './ponto.js?v=2.72.1';
-import * as E from './escala.js?v=2.72.1';
-import * as CT from './contas.js?v=2.72.1';
-const PDFM = () => import('./pdfmini.js?v=2.72.1');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.72.1';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.72.1';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.72.1';
+import * as C from './calc.js?v=2.72.2';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.72.2';
+import * as A from './analise.js?v=2.72.2';
+import * as V from './convenio.js?v=2.72.2';
+import * as K from './cct.js?v=2.72.2';
+import * as P from './ponto.js?v=2.72.2';
+import * as E from './escala.js?v=2.72.2';
+import * as CT from './contas.js?v=2.72.2';
+const PDFM = () => import('./pdfmini.js?v=2.72.2');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.72.2';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.72.2';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.72.2';
 
-const VERSAO = '2.72.1';
+const VERSAO = '2.72.2';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1555,7 +1555,8 @@ function escalaParaFunc(f) {
   const nomeCurto = (id) => ((S.funcs.find((x) => x.id === id) || {}).nome || '').split(' ')[0];
   for (const mk of mks) out.meses[mk] = E.sabadosDoAno(Number(mk.slice(0, 4))).filter((sb) => sb.startsWith(mk)).map((sb) => ({ sab: sb, fechado: !!ctx.fechados[sb], nomes: (ctx.sabados[sb] || []).map(nomeCurto), eu: E.trabalhaSabado(f.id, sb, ctx.sabados) }));
   const p = ctx.pessoas.find((x) => x.id === f.id);
-  if (p) for (let iso = hoje; iso <= E.addDias(hoje, 62); iso = E.addDias(iso, 1)) if (E.folgaAposSabado(p, iso, ctx)) out.folgas.push(iso);
+  out.folgasTrab = [];
+  if (p) for (let iso = hoje; iso <= E.addDias(hoje, 62); iso = E.addDias(iso, 1)) if (E.folgaAposSabado(p, iso, ctx)) { if (E.diaDe(p, iso, ctx).t) out.folgasTrab.push(iso); else out.folgas.push(iso); }
   // calendário da equipe: em cada dia, o que ele faz (com horário) e só o primeiro nome dos colegas que trabalham ou estão de férias
   const mk0 = mkDe(hoje) < mkDe(ctx.desde) ? mkDe(ctx.desde) : mkDe(hoje); // antes da escala 5x2 não mostra
   out.cal = { meses: [mk0, somaMes(mk0, 1)], dias: {}, legenda: ctx.pessoas.filter((p) => p.id !== f.id).map((p) => [String(p.nome || '').slice(0, 3), p.nome.split(' ')[0]]) };
@@ -2004,7 +2005,7 @@ function ligarCalFunc(es) {
     document.querySelectorAll('.calf .cal-d.sel').forEach((e) => e.classList.remove('sel')); b.classList.add('sel');
     if (!det) return;
     if (x.t !== 'a') { det.innerHTML = `<b>${nd} ${dataBR(iso)}</b>: ${x.t === 'f' ? 'não abrimos' : 'fechado'}`; return; }
-    const eu = x.eu && typeof x.eu === 'object' ? `você trabalha <b>${x.eu.e}–${x.eu.s}</b>${x.eu.ft ? ' (na sua folga: alguém está de férias; as horas vão para o banco ou são pagas como extra)' : ''}` : x.eu === 'ferias' ? 'você está de <b>férias</b> 🏖' : 'sua <b>folga</b>';
+    const eu = x.eu && typeof x.eu === 'object' ? `você trabalha <b>${x.eu.e}–${x.eu.s}</b>${x.eu.ft ? ' (na sua folga, porque alguém está de férias: as horas desse dia vão para o banco de horas)' : ''}` : x.eu === 'ferias' ? 'você está de <b>férias</b> 🏖' : 'sua <b>folga</b>';
     det.innerHTML = `<b>${nd} ${dataBR(iso)}</b>${x.esp ? ' · horário de sábado / feriado' : ''}: ${eu}.<br>${(x.o || []).length ? `Trabalham também: ${x.o.map(esc).join(', ')}.` : 'Nenhum colega escalado.'}${(x.fe || []).length ? ` De férias: ${x.fe.map(esc).join(', ')}.` : ''}`;
   });
 }
@@ -2100,6 +2101,7 @@ async function telaFuncionario(msg) {
   const blocoEscala = es ? mksEsc.map((mk) => [mk, (es.meses || {})[mk] || []]).filter(([, l]) => l.length).map(([mk, l]) => `<h4>Sábados de ${nomeMes(mk).split(' ')[0]}</h4>
       <div class="sab-lista">${l.map((x) => `<div class="${x.eu ? 'eu' : ''} ${x.fechado ? 'fech' : ''}"><b>${dataBR(x.sab).slice(0, 5)}</b><span>${x.fechado ? 'não abrimos' : x.nomes.length ? esc(x.nomes.join(', ')) : 'a definir'}</span></div>`).join('')}</div>`).join('')
       + (es.folgas && es.folgas.some((d) => d >= hoje) ? `<p class="mini">Suas folgas pelo sábado trabalhado: <b>${es.folgas.filter((d) => d >= hoje).map((d) => `${nomeDia(d)} ${dataBR(d).slice(0, 5)}`).join(', ')}</b>.</p>` : (hoje < es.desde ? `<p class="mini">A escala 5x2, com folga depois do sábado trabalhado, começa em ${dataBR(es.desde)}.</p>` : ''))
+      + ((es.folgasTrab || []).some((d) => d >= hoje) ? `<p class="mini">★ Você trabalha na folga (alguém de férias; as horas vão para o banco de horas): <b>${es.folgasTrab.filter((d) => d >= hoje).map((d) => `${nomeDia(d)} ${dataBR(d).slice(0, 5)}`).join(', ')}</b>.</p>` : '')
     : '';
   const coms = (portal && portal.comunicados) || [];
   const { naoLidos, blocoComsNovos, blocoComs } = blocosComunicados(coms, 'logo abaixo do ponto');
@@ -3225,7 +3227,7 @@ async function telaFerias() {
     ${proximas.map(({ f, v }) => `<tr><td><b>${esc(f.nome.split(' ')[0])}</b></td><td>${dataBR(v.ini).slice(0, 5)} a ${dataBR(v.fim).slice(0, 5)}/${v.fim.slice(2, 4)}</td><td>${E.diasEntre(v.ini, v.fim)}</td><td>${v.cobre ? `${esc(nome(v.cobre))} <small>${(FORMAS_COB.find(([k]) => k === (v.forma || 'banco')) || [])[1] || ''}</small>` : '—'}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="mini">Nenhuma férias marcada daqui para frente.</p>'}
     ${conflitos.length ? `<p class="mini neg">⚠ ${conflitos.join(' · ')}</p>` : ''}
-    <p class="mini">Durante as férias o funcionário sai da escala e do ponto, não recebe prêmio diário nos dias de férias, recebe o <b>bônus mensal proporcional</b> aos dias úteis fora das férias e <b>não recebe VT nem VA</b> dos dias de férias (o VT do mês já desconta esses dias). Quem cobre faz o horário de cobertura da ficha (ou o normal) e aparece na escala e no ponto como "cobre férias"; se o dia for a folga dele pelo sábado trabalhado, ele trabalha mesmo assim e o dia inteiro conta como hora a mais; as horas a mais dele vão para o banco ou são pagas como extra, conforme escolhido aqui (confirme os dias pagos na tela de Ponto).</p>
+    <p class="mini">Durante as férias o funcionário sai da escala e do ponto, não recebe prêmio diário nos dias de férias, recebe o <b>bônus mensal proporcional</b> aos dias úteis fora das férias e <b>não recebe VT nem VA</b> dos dias de férias (o VT do mês já desconta esses dias). Quem cobre faz o horário de cobertura da ficha (ou o normal) e aparece na escala e no ponto como "cobre férias"; se o dia for a folga dele pelo sábado trabalhado, ele trabalha mesmo assim e o dia inteiro conta como hora a mais; as horas a mais dele vão para o banco de horas (acerto pela CCT no fim de novembro).</p>
     <p class="mini">Regras da CLT: até 3 períodos, um com pelo menos 14 dias e os outros com pelo menos 5; não começar nos 2 dias antes do descanso semanal; avisar com 30 dias e pagar (com 1/3) até 2 dias antes do início.</p>
   </section>
   ${cards}`;

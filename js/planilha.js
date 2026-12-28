@@ -1,7 +1,7 @@
 // Monta o backup completo em Excel a partir dos dados do app.
 // Usado pelo botão em Ajustes (navegador) e pelo envio automático do dia 15 (GitHub Actions).
-import * as C from './calc.js?v=2.72.1';
-import { gerarXlsx } from './xlsx-mini.js?v=2.72.1';
+import * as C from './calc.js?v=2.72.2';
+import { gerarXlsx } from './xlsx-mini.js?v=2.72.2';
 
 const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const nomeMesCurto = (mk) => { const [y, m] = mk.split('-'); return `${m}/${y}`; };
