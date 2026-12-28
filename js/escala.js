@@ -102,10 +102,10 @@ export function diaDe(p, iso, ctx) {
     // quem cobre férias trabalha também no dia da folga do sábado: o dia inteiro vira banco de horas ou extra (como escolhido nas férias)
     // com alguém de férias nunca ficamos com menos de 3: todos trabalham a folga da semana (banco de horas ou extra, como escolhido nas férias)
     const qualquer = feriasDe || (ctx.pessoas || []).find((o) => o.id !== p.id && feriasEm(o, iso));
-    if (qualquer) { const t = (feriasDe && turno(p.cobertura)) || turno(p.dias[d]) || turno(p.cobertura); if (t) return { t, motivo: 'folga trabalhada', de: qualquer.id, forma: feriasEm(qualquer, iso).forma }; }
+    if (qualquer) { const t = (feriasDe && turno(p.cobertura)) || turno(p.dias[d]) || turno(p.cobertura); if (t) return { t, motivo: 'folga trabalhada', de: qualquer.id, forma: 'banco' }; }
     return { t: null, motivo: 'folga do sábado' };
   }
-  if (feriasDe) { const t = turno(p.cobertura) || turno(p.dias[d]); if (t) return { t, motivo: 'cobre férias', de: feriasDe.id, forma: feriasEm(feriasDe, iso).forma }; }
+  if (feriasDe) { const t = turno(p.cobertura) || turno(p.dias[d]); if (t) return { t, motivo: 'cobre férias', de: feriasDe.id, forma: 'banco' }; }
   if (p.cobertura && (ctx.pessoas || []).some((o) => o.id !== p.id && o.funcao === p.funcao && folgaAposSabado(o, iso, ctx))) {
     const t = turno(p.cobertura); if (t) return { t, motivo: 'cobertura' };
   }
