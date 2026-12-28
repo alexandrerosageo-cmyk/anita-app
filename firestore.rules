@@ -108,7 +108,7 @@ service cloud.firestore {
     }
     match /funcionarios/{fid} {
       allow read: if perfilFin();
-      allow update: if perfilFin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['salario', 'vtDia', 'vtDiasPadrao', 'pix', 'fixos']);
+      allow update: if perfilFin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['salario', 'vtDia', 'vtDiasPadrao', 'vaMes', 'semVa', 'pix', 'fixos']);
     }
     match /config/app {
       allow read: if perfilFin();

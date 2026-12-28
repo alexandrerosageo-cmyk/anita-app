@@ -1,5 +1,5 @@
-import * as E from './escala.js?v=2.52.0';
-import { aplicarReais } from './reais.js?v=2.52.0';
+import * as E from './escala.js?v=2.53.0';
+import { aplicarReais } from './reais.js?v=2.53.0';
 // Regras do Programa de Premiação da Lavagem (Regulamento, Cláusulas 1, 3 e 4)
 // e cálculos do mês. Funções puras: não acessam banco nem tela.
 
@@ -90,6 +90,35 @@ export function presencaDia(dia, iso, funcs, equipeMes, cfg) {
   for (const f of funcs) if (ativoEm(f, iso)) p[f.id] = emFerias(f) ? 'J' : 'T';
   return p;
 }
+// quantos estão de férias no dia e teriam trabalhado nele (a parte deles na premiação vai para quem trabalhou)
+export function feriasQueTrabalhariam(iso, pres, funcs, cfg) {
+  const esc = cfg && cfg.escala, comEscala = esc && iso >= (esc.desde || E.DESDE_PADRAO);
+  let ctx = null, n = 0;
+  for (const [id, s] of Object.entries(pres)) {
+    if (s !== 'J') continue;
+    const f = funcs.find((x) => x.id === id);
+    if (!f || !(f.ferias || []).some((v) => v.ini && v.fim && iso >= v.ini && iso <= v.fim)) continue; // atestado etc. não entra
+    if (!comEscala) { if (!ehSabado(iso)) n++; continue; }
+    if (!ctx) ctx = { ...esc, pessoas: funcs.filter((x) => ativoEm(x, iso)).map(E.pessoaDe) };
+    if (E.diaDe({ ...E.pessoaDe(f), ferias: [] }, iso, ctx).t) n++;
+  }
+  return n;
+}
+// dias em que o funcionário vai trabalhar no mês pela escala (calendário: sábados, folgas trabalhadas, feriados, férias, dias fechados)
+export function diasEscala(f, mk, cfg, funcs) {
+  const esc = cfg && cfg.escala;
+  if (!f || !esc || !funcs || `${mk}-${pad(diasNoMes(mk))}` < (esc.desde || E.DESDE_PADRAO)) return null;
+  let n = 0;
+  for (let d = 1; d <= diasNoMes(mk); d++) {
+    const iso = `${mk}-${pad(d)}`;
+    if (iso < (esc.desde || E.DESDE_PADRAO) || !ativoEm(f, iso)) continue;
+    const ctx = { ...esc, pessoas: funcs.filter((x) => ativoEm(x, iso)).map(E.pessoaDe) };
+    if (E.diaDe(E.pessoaDe(f), iso, ctx).t) n++;
+  }
+  return n;
+}
+// VA (CCT cl. 10ª): valor do mês cheio proporcional aos dias trabalhados; começa em cfg.vaDesde (padrão jan/2027)
+export const VA_PADRAO = { va: 300, vaDiasBase: 22, vaDesde: '2027-01' };
 export function ativoEm(f, iso) {
   if (f.admissao && iso < f.admissao) return false;
   if (f.desligamento && iso > f.desligamento) return false;
@@ -152,12 +181,15 @@ export function apuraMes(mk, mes, cfg, funcs) {
     const p = premioDia(dia, iso, cfg);
     const pres = presencaDia(dia, iso, funcs, equipeMes, cfg);
     const presentes = Object.entries(pres).filter(([, s]) => s === 'T').map(([id]) => id);
+    // quem está de férias não recebe a premiação do dia, mas a parte dele é dividida entre os que trabalharam
+    const nFer = p.regra === 'nova' && presentes.length ? feriasQueTrabalhariam(iso, pres, funcs, cfg) : 0;
+    const valorPessoa = nFer ? r2(p.porPessoa * (presentes.length + nFer) / presentes.length) : p.porPessoa;
     for (const [id, s] of Object.entries(pres)) {
       if (!porFunc[id]) porFunc[id] = { id, nome: id, T: 0, F: 0, J: 0, premioDiario: 0, dias: [] };
       if (s === 'T' || s === 'F' || s === 'J') porFunc[id][s]++;
       if (s === 'T' && p.regra === 'nova') {
-        porFunc[id].premioDiario = r2(porFunc[id].premioDiario + p.porPessoa);
-        porFunc[id].dias.push({ iso, contados: p.contados, base: p.base, pct: p.faixa.pct, valor: p.porPessoa });
+        porFunc[id].premioDiario = r2(porFunc[id].premioDiario + valorPessoa);
+        porFunc[id].dias.push({ iso, contados: p.contados, base: p.base, pct: p.faixa.pct, valor: valorPessoa, ...(nFer ? { ferias: nFer, semFerias: p.porPessoa } : {}) });
       }
     }
     // Regra antiga: todos da equipe do mês recebiam o prêmio do dia (como na planilha)
@@ -172,7 +204,7 @@ export function apuraMes(mk, mes, cfg, funcs) {
     for (const k of ['contados', 'pagas', 'cort', 'sulgas', 'retornos', 'valorPagas', 'base', 'receita', 'estacionamento']) tot[k] = r2(tot[k] + p[k]);
     tot.premioPessoaDia = r2(tot.premioPessoaDia + (p.porPessoa || 0));
     tot.simNova = r2(tot.simNova + premioDiaNova(dia, iso, cfg));
-    lista.push({ iso, d, dia, ...p, presentes, temDados: !!dia });
+    lista.push({ iso, d, dia, ...p, presentes, temDados: !!dia, nFer, valorPessoa });
   }
   const fm = algumNovo ? faixaMes(tot.contados, cfg) : null;
   const minPres = (Number(cfg.presencaMin) || 80) / 100;
@@ -211,15 +243,23 @@ export function diasUteis(mk) { let n = 0; for (let d = 1; d <= diasNoMes(mk); d
 // data de pagamento de prêmios/extras/descontos do mês mk (e do VT do mês seguinte)
 export function diaPagamento(mk) { let [y, m] = mk.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${pad(m)}-01`; }
 
-export function folhaFunc(f, pf, folha, cfg, mk) {
+export function folhaFunc(f, pf, folha, cfg, mk, funcs) {
   folha = folha || {};
+  const dEsc = mk && funcs ? diasEscala(f, mk, cfg, funcs) : null;
   const diasTrab = folha.diasTrab != null ? Number(folha.diasTrab) : 30 - (pf ? pf.F : 0);
   const salMes = folha.salMes != null ? Number(folha.salMes) : Number(f.salario) || 0;
   const salario = r2(salMes / 30 * diasTrab);
   // VT: dias úteis do mês menos os dias de férias (quem está de férias não recebe VT)
-  const vtDias = folha.vtDias != null ? Number(folha.vtDias) : Math.max(0, (f.vtDiasPadrao ? Number(f.vtDiasPadrao) : (mk ? diasUteis(mk) : (pf ? pf.T : 0))) - (mk ? diasFeriasNoMes(f, mk, true) : 0));
+  // com a escala: os dias em que ele vai de fato trabalhar (calendário), já sem férias e com sábados, folgas trabalhadas e feriados
+  const vtDias = folha.vtDias != null ? Number(folha.vtDias) : dEsc != null ? dEsc : Math.max(0, (f.vtDiasPadrao ? Number(f.vtDiasPadrao) : (mk ? diasUteis(mk) : (pf ? pf.T : 0))) - (mk ? diasFeriasNoMes(f, mk, true) : 0));
   const vtDia = folha.vtDia != null ? Number(folha.vtDia) : Number(f.vtDia) || 0;
   const vt = r2(vtDias * vtDia);
+  // VA: mesmos dias do VT; valor do mês cheio na ficha (ou o da CCT) ÷ dias de referência × dias trabalhados
+  const pv = { ...VA_PADRAO, ...(((cfg || {}).cct) || {}) };
+  const temVa = mk && mk >= (cfg && cfg.vaDesde || VA_PADRAO.vaDesde) && f.semVa !== true;
+  const vaDias = folha.vaDias != null ? Number(folha.vaDias) : vtDias;
+  const vaMes = Number(f.vaMes) || Number(pv.va) || 0, vaBase = Number(pv.vaDiasBase) || 22;
+  const va = temVa ? (folha.vaManual != null ? r2(folha.vaManual) : r2(vaMes / vaBase * vaDias)) : 0;
   const off = folha.fixosOff || [];
   const fixos = (f.fixos || []).map((x, i) => ({
     i, desc: x.desc, sinal: x.sinal === '-' ? '-' : '+', tipo: x.tipo, pct: x.tipo === 'pct' ? Number(x.valor) : null,
@@ -231,7 +271,7 @@ export function folhaFunc(f, pf, folha, cfg, mk) {
   const premio = folha.premioManual != null ? r2(folha.premioManual) : (pf ? pf.premioTotal : 0);
   // pago no dia 1º do mês seguinte: prêmio + extras − descontos (o VT pago nesse dia é o do mês seguinte)
   const variavel = r2(premio + extras - descontos);
-  return { salMes, diasTrab, salario, vtDias, vtDia, vt, fixos, extras, descontos, premio, variavel, total: r2(salario + variavel) };
+  return { salMes, diasTrab, salario, vtDias, vtDia, vt, temVa: !!temVa, vaDias, vaMes, vaBase, va, fixos, extras, descontos, premio, variavel, total: r2(salario + variavel) };
 }
 
 // Despesas e resultado do mês
@@ -276,7 +316,7 @@ export function resultadoMes(ap, mes, cfg, funcs) {
     for (const f of funcs) {
       const pf = ap.porFunc[f.id];
       if (!pf || (!pf.T && !pf.F && !pf.J && !f.ativo)) continue;
-      const fo = folhaFunc(f, pf, folhaEfetiva(mes, ap.mk)[f.id], cfg, ap.mk);
+      const fo = folhaFunc(f, pf, folhaEfetiva(mes, ap.mk)[f.id], cfg, ap.mk, funcs);
       sal += fo.salario; vt += fo.vt; pr += fo.premio; ex += fo.extras - fo.descontos;
     }
     calculadas.push({ desc: 'Salários', valor: r2(sal), auto: true });

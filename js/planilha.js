@@ -1,7 +1,7 @@
 // Monta o backup completo em Excel a partir dos dados do app.
 // Usado pelo botão em Ajustes (navegador) e pelo envio automático do dia 15 (GitHub Actions).
-import * as C from './calc.js?v=2.52.0';
-import { gerarXlsx } from './xlsx-mini.js?v=2.52.0';
+import * as C from './calc.js?v=2.53.0';
+import { gerarXlsx } from './xlsx-mini.js?v=2.53.0';
 
 const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const nomeMesCurto = (mk) => { const [y, m] = mk.split('-'); return `${m}/${y}`; };
@@ -60,7 +60,7 @@ export function montarPlanilha({ cfg, funcs, frota, meses }) {
         const pf = ap.porFunc[f.id];
         const fo = (M.folha || {})[f.id];
         if (!fo && !(pf && (pf.T || pf.F || pf.J))) continue;
-        const r = C.folhaFunc(f, pf, fo, cfg, mk);
+        const r = C.folhaFunc(f, pf, fo, cfg, mk, funcs);
         folha.push([nomeMesCurto(mk), f.nome, r.diasTrab, r.salario, r.premio, pf ? pf.bonus : 0, r.extras, r.descontos, r.total, r.vtDias, r.vt, 'app', (fo || {}).obs || '', C.diaPagamento(mk), r.variavel]);
       }
     }
