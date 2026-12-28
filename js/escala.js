@@ -32,6 +32,9 @@ export function sabadosDoAno(ano) {
 }
 
 // horário de funcionamento do dia, em minutos
+// dia com horário de sábado/feriado (marcado no calendário): {tipo:'sabado', ids:[quem trabalha]}
+export const especialEm = (ctx, iso) => { const x = ((ctx && ctx.especiais) || {})[iso]; return x && x.tipo === 'sabado' && !((ctx.fechados || {})[iso]) ? x : null; };
+export const funcionamentoDia = (ce, iso) => funcionamento(ce, especialEm(ce, iso) ? 6 : dow(iso));
 export function funcionamento(ce, d) {
   const f = ((ce && ce.funcionamento) || {})[d] || FUNC_PADRAO[d];
   return f && f[0] && f[1] ? [hm(f[0]), hm(f[1])] : null;
@@ -80,10 +83,14 @@ export const folgaAposSabado = (p, iso, ctx) => rodizioValendo(ctx, iso) && dow(
 
 // o que a pessoa faz no dia: {t: turno|null, motivo}
 export function diaDe(p, iso, ctx) {
-  const d = dow(iso);
-  if ((ctx.fechados || {})[iso] || d === 0) return { t: null, motivo: 'fechado' };
+  const d = dow(iso), esp = especialEm(ctx, iso);
+  if ((ctx.fechados || {})[iso] || (d === 0 && !esp)) return { t: null, motivo: 'fechado' };
   if (feriasEm(p, iso)) return { t: null, motivo: 'férias' };
   if ((p.admissao && iso < p.admissao) || (p.desligamento && iso > p.desligamento)) return { t: null, motivo: 'fora' };
+  if (esp && d !== 6) {
+    // feriado/dia especial com horário de sábado: só quem foi marcado trabalha, no horário de sábado da ficha
+    return (esp.ids || []).includes(p.id) ? { t: turno(p.dias[6] || { e: '09:30', s: '15:30', a: 15 }), motivo: 'horário de sábado' } : { t: null, motivo: 'folga (feriado)' };
+  }
   if (d === 6) {
     const marcado = (ctx.sabados || {})[iso];
     const vai = marcado ? marcado.includes(p.id) : !rodizioValendo(ctx, iso) && !!p.dias[6];
@@ -93,7 +100,9 @@ export function diaDe(p, iso, ctx) {
   const feriasDe = (ctx.pessoas || []).find((o) => { if (o.id === p.id) return false; const v = feriasEm(o, iso); return v && (v.cobre ? v.cobre === p.id : parceiroDe(o, ctx) === p.id); });
   if (folgaAposSabado(p, iso, ctx)) {
     // quem cobre férias trabalha também no dia da folga do sábado: o dia inteiro vira banco de horas ou extra (como escolhido nas férias)
-    if (feriasDe) { const t = turno(p.cobertura) || turno(p.dias[d]); if (t) return { t, motivo: 'folga trabalhada', de: feriasDe.id, forma: feriasEm(feriasDe, iso).forma }; }
+    // com alguém de férias nunca ficamos com menos de 3: todos trabalham a folga da semana (banco de horas ou extra, como escolhido nas férias)
+    const qualquer = feriasDe || (ctx.pessoas || []).find((o) => o.id !== p.id && feriasEm(o, iso));
+    if (qualquer) { const t = (feriasDe && turno(p.cobertura)) || turno(p.dias[d]) || turno(p.cobertura); if (t) return { t, motivo: 'folga trabalhada', de: qualquer.id, forma: feriasEm(qualquer, iso).forma }; }
     return { t: null, motivo: 'folga do sábado' };
   }
   if (feriasDe) { const t = turno(p.cobertura) || turno(p.dias[d]); if (t) return { t, motivo: 'cobre férias', de: feriasDe.id, forma: feriasEm(feriasDe, iso).forma }; }
@@ -109,7 +118,7 @@ const presente = (t, m) => t && m >= t.e && m < t.s;
 
 // por faixa de 15 min: quantos no total, quantos atendentes (caixa) e quantos lavadores
 export function cobertura(iso, ctx) {
-  const d = dow(iso), fn = funcionamento(ctx, d);
+  const fn = funcionamentoDia(ctx, iso);
   if (!fn || (ctx.fechados || {})[iso]) return [];
   const ts = ctx.pessoas.map((p) => ({ p, t: diaDe(p, iso, ctx).t })), out = [];
   for (let m = fn[0]; m < fn[1]; m += 15) {

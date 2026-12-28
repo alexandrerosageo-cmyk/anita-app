@@ -525,3 +525,7 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .cal-lin { margin: .25rem 0; }
 .cal-lin .cal-p { font-size: .8rem; padding: .05rem .4rem; }
 .cal-p.ftrab { outline: 2px solid #f2b632; }
+
+.cal-d.esp { background: #fdebd3; }
+.cal-esp { width: 100%; font-size: .55rem; color: #a16207; }
+.cal-ops { margin: .3rem 0; }
