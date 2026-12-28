@@ -1,4 +1,4 @@
-import { turno as turnoEscala, diasDoCadastro } from './escala.js?v=2.69.0';
+import { turno as turnoEscala, diasDoCadastro } from './escala.js?v=2.70.0';
 // Ponto virtual: marcações, horas trabalhadas, distância até o local de trabalho
 export const TIPOS = [
   ['entrada', 'Entrada'],
@@ -89,12 +89,14 @@ export function expediente(h, iso) {
 }
 export const temHorario = (h) => !!(h && ((h.entrada && h.saida) || (h.dias && Object.keys(h.dias).length) || (h.calendario && Object.keys(h.calendario).length)));
 
-// os botões funcionam de (entrada − antes) até (saída + depois)
+// os botões funcionam de (entrada − antes) até (saída + depois); cobrindo férias, do horário de abrir ao de fechar
 export function janela(h, iso, jan) {
   const e = expediente(h, iso); if (!e) return null;
   jan = { ...JANELA_PADRAO, ...(jan || {}) };
   const [y, m, d] = iso.split('-').map(Number), base = new Date(y, m - 1, d).getTime();
-  return { de: base + (e.ini - Number(jan.antes || 0)) * 60000, ate: base + (e.fim + Number(jan.depois || 0)) * 60000, exp: e };
+  // cobrindo férias: a janela é o horário de funcionamento do estacionamento (com as mesmas folgas antes e depois)
+  const ini = e.janIni != null ? e.janIni : e.ini, fim = e.janFim != null ? e.janFim : e.fim;
+  return { de: base + (ini - Number(jan.antes || 0)) * 60000, ate: base + (fim + Number(jan.depois || 0)) * 60000, exp: e };
 }
 export const minParaHora = (min) => `${p2(Math.floor(min / 60))}:${p2(min % 60)}`;
 

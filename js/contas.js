@@ -3,8 +3,8 @@
 // Quem só tem o perfil "Nota fiscal" com Contas a pagar (X.S.modoNF) não lê meses nem valoresReais: ele muda a conta, e o app do
 // administrador leva a mudança para as despesas quando abre (sincronizar). Conta "sigilosa" (salário etc.) quem só tem Contas a pagar não vê.
 // Recebe do app.js (ligar) as funções comuns de tela; não guarda dados fora de S.
-import * as C from './calc.js?v=2.69.0';
-import * as R from './reais.js?v=2.69.0';
+import * as C from './calc.js?v=2.70.0';
+import * as R from './reais.js?v=2.70.0';
 
 let X; // { S, $app, esc, brl, num, fmtN, dataBR, hojeISO, somaMes, nomeMes, toast, moldura, mes, gravarMes, uid, nomeCat, telaDespesas, molduraNF }
 export function ligar(ctx) { X = ctx; }

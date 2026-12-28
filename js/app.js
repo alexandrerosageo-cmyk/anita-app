@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.69.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.69.0';
-import * as A from './analise.js?v=2.69.0';
-import * as V from './convenio.js?v=2.69.0';
-import * as K from './cct.js?v=2.69.0';
-import * as P from './ponto.js?v=2.69.0';
-import * as E from './escala.js?v=2.69.0';
-import * as CT from './contas.js?v=2.69.0';
-const PDFM = () => import('./pdfmini.js?v=2.69.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.69.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.69.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.69.0';
+import * as C from './calc.js?v=2.70.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.70.0';
+import * as A from './analise.js?v=2.70.0';
+import * as V from './convenio.js?v=2.70.0';
+import * as K from './cct.js?v=2.70.0';
+import * as P from './ponto.js?v=2.70.0';
+import * as E from './escala.js?v=2.70.0';
+import * as CT from './contas.js?v=2.70.0';
+const PDFM = () => import('./pdfmini.js?v=2.70.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.70.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.70.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.70.0';
 
-const VERSAO = '2.69.0';
+const VERSAO = '2.70.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -2024,7 +2024,7 @@ async function telaFuncionario(msg) {
     : '';
   const coms = (portal && portal.comunicados) || [];
   const { naoLidos, blocoComsNovos, blocoComs } = blocosComunicados(coms, 'logo abaixo do ponto');
-  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}` : ''}</small></span></div><span class="topo-dir">${pf.nf ? `<a class="com-ic" href="#notas" data-act="nfIr" title="Notas fiscais">🧾${nfProntas ? `<em>${nfProntas}</em>` : ''}</a>` : ''}<a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
+  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}${jan.exp.cobre ? ` · cobrindo férias: ponto liberado das ${P.minParaHora(jan.exp.janIni)} às ${P.minParaHora(jan.exp.janFim)}` : ''}` : ''}</small></span></div><span class="topo-dir">${pf.nf ? `<a class="com-ic" href="#notas" data-act="nfIr" title="Notas fiscais">🧾${nfProntas ? `<em>${nfProntas}</em>` : ''}</a>` : ''}<a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
   <main class="func-app">
     <section class="card">
       ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}${msg ? `<p class="${msg.erro ? 'erro' : 'ok'}">${esc(msg.txt)}</p>` : ''}
