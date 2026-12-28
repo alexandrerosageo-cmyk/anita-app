@@ -11,7 +11,7 @@ import { EMAIL_BACKUP } from './firebase-config.js';
 import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.50.1';
+const VERSAO = '2.50.2';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -2810,6 +2810,19 @@ async function telaFerias() {
     agendarPortal(); toast(`Férias lançadas: ${E.diasEntre(ini, fim)} dias${tr ? ` · ${tr}` : ''}`, false); telaFerias();
   });
 }
+// refaz os sábados do ano a partir de 'desde', com as mesmas pessoas e a mesma quantidade por sábado,
+// contando quantos sábados cada um já fez (quem perdeu a vez num sábado fechado entra primeiro). As folgas acompanham.
+function reorganizarSabados(ce, desde) {
+  const ano = desde.slice(0, 4), doAno = Object.entries(ce.sabados).filter(([k]) => k.startsWith(ano));
+  const ids = [...new Set(doAno.flatMap(([, l]) => l))];
+  if (!ids.length) return '';
+  const porSabado = Math.max(1, ...doAno.map(([, l]) => l.length));
+  const jaFeitos = {}; for (const [k, l] of doAno) if (k < desde) for (const id of l) jaFeitos[id] = (jaFeitos[id] || 0) + 1;
+  const pessoas = ctxEscala().pessoas, ord = pessoas.map((p) => p.id).filter((id) => ids.includes(id));
+  for (const k of Object.keys(ce.sabados)) if (k.startsWith(ano) && k >= desde) delete ce.sabados[k];
+  Object.assign(ce.sabados, E.gerarRodizio(Number(ano), ord, porSabado, desde, ce.fechados, pessoas, jaFeitos));
+  return `Sábados reorganizados a partir de ${dataBR(Object.keys(ce.sabados).filter((k) => k >= desde).sort()[0] || desde)}, mantendo a alternância e as folgas.`;
+}
 // depois de mexer em férias: tira de férias quem estava marcado num sábado e põe outra pessoa (mesma função, menos sábados no ano)
 async function reorganizarSabadosFerias() {
   const ce = cfgEscala(), ctx = ctxEscala(), r = E.ajustarFerias(ce.sabados, ctx.pessoas, hojeISO());
@@ -3618,9 +3631,21 @@ $app.addEventListener('click', async (ev) => {
       ce.sabados[el.dataset.sab] = [...l]; S.cfg.escala = ce; await salvarCfg(); agendarPortal(); redesenhar(() => telaEscala(S.ctxEscala)); break;
     }
     case 'escFechado': {
-      const ce = cfgEscala(), dia = el.dataset.dia;
-      if (ce.fechados[dia]) delete ce.fechados[dia]; else { ce.fechados[dia] = true; delete ce.sabados[dia]; }
-      S.cfg.escala = ce; await salvarCfg(); agendarPortal(); redesenhar(() => telaEscala(S.ctxEscala)); break;
+      const ce = cfgEscala(), dia = el.dataset.dia, ehSab = new Date(dia + 'T12:00').getDay() === 6;
+      const tinha = ce.sabados[dia] || [];
+      let aviso = '';
+      if (ce.fechados[dia]) {
+        delete ce.fechados[dia];
+        // sábado reaberto: entra de novo no rodízio, reorganizando dali em diante
+        if (ehSab) aviso = reorganizarSabados(ce, dia);
+      } else {
+        ce.fechados[dia] = true; delete ce.sabados[dia];
+        // sábado que não vai abrir: quem estava escalado não perde a vez; o rodízio se refaz a partir do próximo sábado
+        if (ehSab && tinha.length) aviso = reorganizarSabados(ce, E.addDias(dia, 1));
+      }
+      S.cfg.escala = ce; await salvarCfg(); agendarPortal();
+      if (aviso) toast(aviso);
+      redesenhar(() => telaEscala(S.ctxEscala)); break;
     }
     case 'removerSocio': if (confirm(`Remover o acesso de ${el.dataset.email}?`)) { await S.store.del('socios', el.dataset.email); toast('Acesso removido'); montarSocios(); } break;
     case 'extraTudo': await definirExtra(el.dataset.f, el.dataset.dia, Number(el.dataset.max) || 0); break;
