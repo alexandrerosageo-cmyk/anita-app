@@ -236,8 +236,8 @@ export function calendario(p, de, ate, ctx) {
   for (let iso = de; iso <= ate; iso = addDias(iso, 1)) {
     const { t, motivo, forma } = diaDe(p, iso, ctx);
     // folga trabalhada: nada previsto, então todas as horas do dia vão para o banco ou para extra
-    // cobrindo férias: o ponto pode ser batido em todo o horário de funcionamento do estacionamento naquele dia
-    const fn = t && (motivo === 'cobre férias' || motivo === 'folga trabalhada') ? funcionamentoDia(ctx, iso) : null;
+    // cobrindo férias ou a folga de um colega: o ponto pode ser batido em todo o horário de funcionamento do estacionamento naquele dia
+    const fn = t && ['cobre férias', 'folga trabalhada', 'cobertura'].includes(motivo) ? funcionamentoDia(ctx, iso) : null;
     out[iso] = t ? { ini: t.e, fim: t.s, almoco: t.a, previsto: motivo === 'folga trabalhada' ? 0 : t.trab, ...(motivo === 'folga trabalhada' ? { folgaTrab: true, forma: forma || 'banco' } : {}), ...(fn ? { janIni: Math.min(fn[0], t.e), janFim: Math.max(fn[1], t.s), cobre: true } : {}) } : null;
   }
   return out;

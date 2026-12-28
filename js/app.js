@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.70.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.70.0';
-import * as A from './analise.js?v=2.70.0';
-import * as V from './convenio.js?v=2.70.0';
-import * as K from './cct.js?v=2.70.0';
-import * as P from './ponto.js?v=2.70.0';
-import * as E from './escala.js?v=2.70.0';
-import * as CT from './contas.js?v=2.70.0';
-const PDFM = () => import('./pdfmini.js?v=2.70.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.70.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.70.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.70.0';
+import * as C from './calc.js?v=2.71.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.71.0';
+import * as A from './analise.js?v=2.71.0';
+import * as V from './convenio.js?v=2.71.0';
+import * as K from './cct.js?v=2.71.0';
+import * as P from './ponto.js?v=2.71.0';
+import * as E from './escala.js?v=2.71.0';
+import * as CT from './contas.js?v=2.71.0';
+const PDFM = () => import('./pdfmini.js?v=2.71.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.71.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.71.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.71.0';
 
-const VERSAO = '2.70.0';
+const VERSAO = '2.71.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -440,6 +440,8 @@ const FIN_CONSULTA = ['hoje', 'sulgas', 'sulgaspdf', 'convpdf'];
 
 // ---------- roteamento ----------
 async function rotear() {
+  if (S.verComo && !(location.hash || '').startsWith('#/')) return; // âncoras dentro da tela do funcionário
+  if (S.verComo && !(location.hash || '').startsWith('#/vercomo/')) { if (S.storeReal) S.store = S.storeReal; S.storeReal = null; if (S.perfilAdmin !== undefined) S.perfil = S.perfilAdmin; S.perfilAdmin = undefined; S.verComo = null; document.querySelectorAll('.vercomo-barra').forEach((b) => b.remove()); }
   document.title = 'Estacionamento Anita';
   const [, rota = 'hoje', a, b] = (location.hash || (S.fin ? '#/nfs' : '#/hoje')).split('/');
   if (S.fin) {
@@ -462,6 +464,7 @@ async function rotear() {
     else if (rota === 'caixa') await telaCaixaAdmin(a);
     else if (rota === 'ponto') await telaPontoEquipe(a || mkDe(hojeISO()));
     else if (rota === 'banco') await telaBanco(a || mkDe(hojeISO()));
+    else if (rota === 'vercomo') await telaVerComo(a);
     else if (rota === 'calendario') await telaCalendario(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'escala') await telaEscala(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'sulgas') { if (a) await telaSulgas(a); else await telaSulgasAberto(); }
@@ -1220,6 +1223,7 @@ async function telaEquipe(mk) {
   <a class="btn link" href="#/caixa">📒 Livro do caixa</a>
   <a class="btn link" href="#/ponto">🕒 Ponto e acesso da equipe</a>
   <a class="btn link" href="#/banco">⏱ Banco de horas da equipe</a>
+  ${S.fin ? '' : `<span class="linha ver-como"><select id="verComoSel"><option value="">👁 Ver o app como…</option>${S.funcs.filter((f) => f.ativo !== false).map((f) => `<option value="${f.id}">${esc(f.nome)}</option>`).join('')}</select></span>`}
   <a class="btn link" href="#/cct">⚖️ Comparativo hoje × regra nova (CCT)</a>`}
   <div class="navdata"><a class="btn ic" href="#/equipe/${somaMes(mk, -1)}">‹</a><b class="titmes">${nomeMes(mk)}</b><a class="btn ic" href="#/equipe/${somaMes(mk, 1)}">›</a></div>
   ${folha}
@@ -1731,6 +1735,32 @@ function agendarPortal() {
   if (!S.acessos || !S.acessos.length) return; clearTimeout(timerPortal); timerPortal = setTimeout(() => publicarPortais(true).catch(() => {}), 4000);
 }
 
+// ----- ver o app como um funcionário vê (só visualização: nada é salvo) -----
+const ESCRITAS = /^(set|del|add|upd|marcar|trocar|criar|registrar|sair|setHora|setMesclando)/;
+async function telaVerComo(fid) {
+  const f = S.funcs.find((x) => x.id === fid); if (!f) { location.hash = '#/equipe'; return; }
+  let ac = null; try { ac = (await S.store.list('equipeAcesso')).find((a) => a.funcId === fid) || null; } catch (e) { /* sem acessos */ }
+  const real = S.storeReal || S.store;
+  S.storeReal = real;
+  S.store = new Proxy(real, { get(t, k) {
+    const v = t[k];
+    if (typeof v === 'function' && typeof k === 'string' && ESCRITAS.test(k)) return async () => { toast('Modo visualização: nada é salvo', true); throw new Error('Modo visualização'); };
+    return typeof v === 'function' ? v.bind(t) : v;
+  } });
+  S.perfilAdmin = S.perfilAdmin || S.perfil; S.verComo = fid;
+  S.perfil = { ...(ac || {}), funcId: fid, nome: (ac && ac.nome) || f.nome };
+  try { await telaFuncionario(); } catch (e) { $app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
+  const barra = document.createElement('div'); barra.className = 'vercomo-barra';
+  barra.innerHTML = `👁 Vendo o app como <b>${esc(f.nome)}</b>${ac ? '' : ' (ainda sem acesso criado)'} · só visualização <button class="btn" id="verComoSair">Voltar ao administrador</button>`;
+  document.body.prepend(barra);
+  document.getElementById('verComoSair').onclick = () => sairVerComo();
+}
+function sairVerComo() {
+  if (S.storeReal) S.store = S.storeReal; S.storeReal = null;
+  if (S.perfilAdmin !== undefined) S.perfil = S.perfilAdmin; S.perfilAdmin = undefined; S.verComo = null;
+  document.querySelectorAll('.vercomo-barra').forEach((b) => b.remove());
+  location.hash = '#/equipe'; rotear();
+}
 // ----- banco de horas de toda a equipe: #/banco/AAAA-MM -----
 async function telaBanco(mk) {
   $app.innerHTML = moldura('<p class="mini">Calculando o banco de horas…</p>', 'Banco de horas');
@@ -2024,7 +2054,7 @@ async function telaFuncionario(msg) {
     : '';
   const coms = (portal && portal.comunicados) || [];
   const { naoLidos, blocoComsNovos, blocoComs } = blocosComunicados(coms, 'logo abaixo do ponto');
-  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}${jan.exp.cobre ? ` · cobrindo férias: ponto liberado das ${P.minParaHora(jan.exp.janIni)} às ${P.minParaHora(jan.exp.janFim)}` : ''}` : ''}</small></span></div><span class="topo-dir">${pf.nf ? `<a class="com-ic" href="#notas" data-act="nfIr" title="Notas fiscais">🧾${nfProntas ? `<em>${nfProntas}</em>` : ''}</a>` : ''}<a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
+  $app.innerHTML = `<header class="topo"><div class="marca"><img src="icons/logo.png" alt=""><span><b>Olá, ${esc(pf.nome || (portal && portal.nome) || '')}</b><small>${dataBR(hoje)}${jan ? ` · expediente ${P.minParaHora(jan.exp.ini)}–${P.minParaHora(jan.exp.fim)}${jan.exp.cobre ? ` · cobrindo colega: ponto liberado das ${P.minParaHora(jan.exp.janIni)} às ${P.minParaHora(jan.exp.janFim)}` : ''}` : ''}</small></span></div><span class="topo-dir">${pf.nf ? `<a class="com-ic" href="#notas" data-act="nfIr" title="Notas fiscais">🧾${nfProntas ? `<em>${nfProntas}</em>` : ''}</a>` : ''}<a class="com-ic" href="#comunicados" data-act="comIr" title="Comunicados">📢${naoLidos ? `<em>${naoLidos}</em>` : ''}</a><button class="btn link claro" data-act="sairFunc">Sair</button></span></header>
   <main class="func-app">
     <section class="card">
       ${erro ? `<p class="erro">${esc(erro)}</p>` : ''}${msg ? `<p class="${msg.erro ? 'erro' : 'ok'}">${esc(msg.txt)}</p>` : ''}
@@ -4556,6 +4586,7 @@ $app.addEventListener('change', async (ev) => {
     }
     await salvarCfg(); status('Salvo ✓'); redesenhar(() => telaCCT()); return;
   }
+  if (el.id === 'verComoSel') { if (el.value) location.hash = `#/vercomo/${el.value}`; return; }
   if (el.dataset.gratif) {
     if (S.leitura) return;
     const mk = el.dataset.gratif, M = await mes(mk); M.gratifFora = !el.checked;

@@ -564,3 +564,6 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .fer-avisos .badge { background: #d33; color: #fff; border-radius: 9px; padding: 0 .45rem; font-style: normal; font-size: .75rem; }
 
 .banco-tab td small { display: block; color: #666; font-weight: 400; }
+
+.vercomo-barra { position: sticky; top: 0; z-index: 99; background: #f2b632; color: #0a2540; padding: .45rem .8rem; font-size: .9rem; display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.ver-como select { max-width: 16rem; }
