@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.60.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.60.0';
-import * as A from './analise.js?v=2.60.0';
-import * as V from './convenio.js?v=2.60.0';
-import * as K from './cct.js?v=2.60.0';
-import * as P from './ponto.js?v=2.60.0';
-import * as E from './escala.js?v=2.60.0';
-import * as CT from './contas.js?v=2.60.0';
-const PDFM = () => import('./pdfmini.js?v=2.60.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.60.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.60.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.60.0';
+import * as C from './calc.js?v=2.61.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.61.0';
+import * as A from './analise.js?v=2.61.0';
+import * as V from './convenio.js?v=2.61.0';
+import * as K from './cct.js?v=2.61.0';
+import * as P from './ponto.js?v=2.61.0';
+import * as E from './escala.js?v=2.61.0';
+import * as CT from './contas.js?v=2.61.0';
+const PDFM = () => import('./pdfmini.js?v=2.61.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.61.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.61.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.61.0';
 
-const VERSAO = '2.60.0';
+const VERSAO = '2.61.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -909,9 +909,32 @@ function lerFichaHorario(fd) {
   return { dias, folgaApos: Number(fd.get('hFolgaApos')) || 3, cobertura: dia('cb') };
 }
 
+// ---------- premiação fechada antes do fim do mês ----------
+// M.premioAte = último dia contado na premiação paga no dia 1º. Os dias depois dele (e o bônus mensal, que depende do
+// mês inteiro) entram no pagamento do mês seguinte. Ajusta ap.porFunc: premioDiario/bonus/premioTotal = o que se paga agora.
+async function ajustarCorte(mk, M, ap) {
+  const ult = `${mk}-${C.pad(C.diasNoMes(mk))}`, corte = M.premioAte && M.premioAte < ult ? M.premioAte : null;
+  const mkA = somaMes(mk, -1), MA = await mes(mkA).catch(() => null);
+  const corteA = MA && MA.premioAte && MA.premioAte < `${mkA}-${C.pad(C.diasNoMes(mkA))}` ? MA.premioAte : null;
+  if (!corte && !corteA) return ap;
+  const apA = corteA ? C.apuraMes(mkA, MA, S.cfg, S.funcs) : null;
+  const ids = new Set([...Object.keys(ap.porFunc), ...(apA ? Object.keys(apA.porFunc) : [])]);
+  for (const id of ids) {
+    const pf = ap.porFunc[id] = ap.porFunc[id] || { id, T: 0, F: 0, J: 0, previstos: 0, presencaPct: 0, premioDiario: 0, bonus: 0, premioTotal: 0, elegivelBonus: false, dias: [] };
+    const soma = (l) => C.r2(l.reduce((a, d) => a + (Number(d.valor) || 0), 0));
+    const meus = corte ? soma((pf.dias || []).filter((d) => d.iso <= corte)) : C.r2(pf.premioDiario);
+    const pfA = apA && apA.porFunc[id], restoA = pfA ? soma((pfA.dias || []).filter((d) => d.iso > corteA)) : 0, bonusA = pfA ? C.r2(pfA.bonus || 0) : 0;
+    const bonusMeu = corte ? 0 : C.r2(pf.bonus || 0);
+    pf.corte = { ate: corte, adiado: corte ? C.r2(pf.premioDiario - meus) : 0, bonusAdiado: corte ? C.r2(pf.bonus || 0) : 0, doAnterior: restoA, bonusAnterior: bonusA, deAte: corteA ? [E.addDias(corteA, 1), `${mkA}-${C.pad(C.diasNoMes(mkA))}`] : null };
+    pf.premioDiario = C.r2(meus + restoA); pf.bonus = C.r2(bonusMeu + bonusA); pf.premioTotal = C.r2(pf.premioDiario + pf.bonus);
+  }
+  ap.corte = { ate: corte, anterior: corteA, mkA };
+  return ap;
+}
+const txtCorte = (c) => (!c ? '' : [c.ate && (c.adiado || c.bonusAdiado) ? `contada até ${dataBR(c.ate).slice(0, 5)}; ${brl(C.r2(c.adiado + c.bonusAdiado))} ficam para o próximo pagamento` : '', c.deAte && (c.doAnterior || c.bonusAnterior) ? `inclui ${dataBR(c.deAte[0]).slice(0, 5)} a ${dataBR(c.deAte[1]).slice(0, 5)}${c.bonusAnterior ? ' e o bônus' : ''} do mês anterior: ${brl(C.r2(c.doAnterior + c.bonusAnterior))}` : ''].filter(Boolean).join(' · '));
 // ---------- PDF: pagamento do dia 1º para o financeiro ----------
 async function telaPagtoPdf(mk) {
-  const M = await mes(mk), ap = C.apuraMes(mk, M, S.cfg, S.funcs);
+  const M = await mes(mk), ap = await ajustarCorte(mk, M, C.apuraMes(mk, M, S.cfg, S.funcs));
   if ((M.folhaLegado || []).length && !M.folhaApp) prepararFolhaDaPlanilha(M, mk);
   const mkProx = somaMes(mk, 1), Mp = await mes(mkProx), diaPg = C.diaPagamento(mk);
   const lista = S.funcs.filter((f) => { const pf = ap.porFunc[f.id]; return C.ativoEm(f, `${mk}-15`) || (pf && (pf.T || pf.F || pf.J || pf.premioDiario)) || ((M.folha || {})[f.id]); }).sort((a, b) => a.nome.localeCompare(b.nome));
@@ -921,6 +944,7 @@ async function telaPagtoPdf(mk) {
     const det = [...(fo.extras || []).filter((e) => Number(e.valor)).map((e) => `+ ${e.desc || 'extra'} ${brl(e.valor)}`), ...(fo.descontos || []).filter((e) => Number(e.valor)).map((e) => `− ${e.desc || 'desconto'} ${brl(e.valor)}`)];
     const extras = [...(r.fixos || []).filter((x) => x.ativo && x.sinal === '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.extras || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Extra', valor: Number(e.valor) }))];
     const descontos = [...(r.fixos || []).filter((x) => x.ativo && x.sinal !== '+').map((x) => ({ desc: x.desc, valor: x.valor })), ...(fo.descontos || []).filter((e) => Number(e.valor)).map((e) => ({ desc: e.desc || 'Desconto', valor: Number(e.valor) }))];
+    if (pf.corte && txtCorte(pf.corte)) det.unshift(`premiação ${txtCorte(pf.corte)}`);
     return { f, r, vt, total: C.r2(r.variavel + vt.vt), det, diario: C.r2(pf.premioDiario || 0), bonus: C.r2(pf.bonus || 0), extras, descontos };
   });
   const soma = (fn) => C.r2(linhas.reduce((a, l) => a + fn(l), 0)), temVA = linhas.some((l) => l.vt.temVa);
@@ -1030,7 +1054,7 @@ function fixosExplicados(f) {
 const folhaProx = (Mp, fid) => { const fo = ((Mp && Mp.folha) || {})[fid] || {}; const { vaOff, ...resto } = fo; return { ...resto, vaFerias: fo.vaFerias != null ? fo.vaFerias : !!(Mp && Mp.vaFerias) }; };
 async function telaEquipe(mk) {
   const M = await mes(mk);
-  const ap = C.apuraMes(mk, M, S.cfg, S.funcs);
+  const ap = await ajustarCorte(mk, M, C.apuraMes(mk, M, S.cfg, S.funcs));
   // meses da planilha abrem já editáveis: os valores importados viram o ponto de partida
   const daPlanilha = (M.folhaLegado || []).length && !M.folhaApp;
   if (daPlanilha) prepararFolhaDaPlanilha(M, mk);
@@ -1059,11 +1083,13 @@ async function telaEquipe(mk) {
       return `${man ? `<span class="alerta">✎ dias digitados à mão</span> <button class="btn link mini" data-act="vtAuto" data-f="${l.f.id}" data-mk="${mkProx}">usar o calendário</button>` : esc2 ? 'dias pelo calendário' : '<span class="neg">sem escala: dias úteis</span>'}${fer ? ` · 🏖 ${fer} dias de férias em ${nP}` : ''}`; };
     const pagamento = `<section class="card pagamento"><h3>💵 Pagamento de ${dataBR(diaPg)}</h3>
       <p class="mini">No dia ${dataBR(diaPg)} vão juntos: o que foi <b>trabalhado em ${nM}</b> (premiação, extras, descontos) e o <b>adiantamento de ${nP}</b> (VT por PIX e VA no cartão, pelos dias que cada um vai trabalhar em ${nP}).</p>
+      <div class="va-chk corte-chk"><label>Premiação de ${nM} contada até <input type="date" data-premioate="${mk}" value="${M.premioAte || ''}" min="${mk}-01" max="${mk}-${C.pad(C.diasNoMes(mk))}" ${S.leitura ? 'disabled' : ''}></label> ${M.premioAte ? `<button class="btn link mini" data-act="premioAteLimpa" data-mk="${mk}">mês inteiro</button>` : ''}
+        <small>${M.premioAte && M.premioAte < `${mk}-${C.pad(C.diasNoMes(mk))}` ? `Os dias depois de ${dataBR(M.premioAte).slice(0, 5)} e o bônus mensal de ${nM} entram no pagamento de ${dataBR(C.diaPagamento(mkProx))}.` : `Vazio = ${nM} inteiro. Se for gerar o pagamento antes de fechar o mês, escolha o último dia lançado: os dias que faltam (e o bônus mensal) entram no pagamento seguinte.`}${ap.corte && ap.corte.anterior ? ` Este pagamento já inclui os dias de ${nomeMes(ap.corte.mkA).split(' ')[0]} depois de ${dataBR(ap.corte.anterior).slice(0, 5)}.` : ''}</small></div>
       ${temVA && linhas.some((l) => C.diasFeriasNoMes(l.f, mkProx)) ? `<label class="chk va-chk"><input type="checkbox" data-vaferias="${mkProx}" ${Mp.vaFerias ? 'checked' : ''} ${S.leitura ? 'disabled' : ''}> <b>Pagar VA também nos dias de férias</b> em ${nP} <small>(a CCT só obriga pelos dias trabalhados; marcado, quem tira férias recebe o VA dos dias em que trabalharia. Dá para marcar ou desmarcar por pessoa na coluna VA)</small></label>` : ''}
       <div class="rola"><table class="tab resumo-folha pg2"><thead>
         <tr class="grupo"><th></th><th colspan="3">Trabalhado em ${nM}</th><th colspan="${temVA ? 3 : 2}">Adiantado para ${nP}</th><th></th></tr>
         <tr><th>Nome</th><th>Premiação</th><th>Extras</th><th>Desc.</th><th>Dias em ${nP}</th><th>VT <small>PIX</small></th>${temVA ? '<th>VA <small>cartão</small></th>' : ''}<th>PIX no dia 1º</th></tr></thead><tbody>
-      ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b><small>${origem(l)}</small></td><td>${brl(l.r.premio)}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td>
+      ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b><small>${origem(l)}</small></td><td>${brl(l.r.premio)}${l.pf && l.pf.corte && txtCorte(l.pf.corte) ? `<small>${txtCorte(l.pf.corte)}</small>` : ''}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td>
         <td class="adi"><input class="mini-in" inputmode="numeric" data-folha-prox="${l.f.id}" value="${l.vtProx.vtDias}" title="dias de trabalho em ${nomeMes(mkProx)} (VT e VA)"></td>
         <td class="adi">${brl(l.vtProx.vt)}<small>${l.vtProx.vtDias} × ${brl(l.vtProx.vtDia)}</small></td>
         ${temVA ? `<td class="adi">${l.vtProx.temVa ? brl(l.vtProx.va) : '—'}<small>${l.vtProx.vaDias} dias${l.vtProx.vaFerDias ? ` (${l.vtProx.vaFerDias} de férias)` : ''}</small>${l.f.semVa ? '<small>sem VA no cadastro</small>' : C.diasFeriasNoMes(l.f, mkProx) && l.vtProx.temVa != null ? `<label class="chk mini"><input type="checkbox" data-vaferiasf="${l.f.id}" data-mk="${mkProx}" ${folhaProx(Mp, l.f.id).vaFerias ? 'checked' : ''} ${S.leitura ? 'disabled' : ''}> VA nas férias</label>` : ''}</td>` : ''}
@@ -1442,7 +1468,7 @@ async function publicarPortais(silencioso) {
   const atual = mkDe(hojeISO()), meses = [somaMes(atual, -1), atual], dados = {};
   for (const mk of meses) {
     const M = await mes(mk), Mp = await mes(somaMes(mk, 1));
-    dados[mk] = { M, Mp, ap: C.apuraMes(mk, M, S.cfg, S.funcs) };
+    dados[mk] = { M, Mp, ap: await ajustarCorte(mk, M, C.apuraMes(mk, M, S.cfg, S.funcs)) };
   }
   // histórico de pagamentos impressos (até 24 meses para trás)
   const pagos = [];
@@ -3894,6 +3920,7 @@ $app.addEventListener('click', async (ev) => {
       fo.bancoUso = (fo.bancoUso || []).filter((u) => u.dia !== el.dataset.dia);
       salvarMes(el.dataset.mk); await gravarMes(el.dataset.mk).catch(() => {}); agendarPortal(); redesenhar(() => telaPontoEquipe(S.ctxPonto)); break;
     }
+    case 'premioAteLimpa': { const M = await mes(el.dataset.mk); delete M.premioAte; salvarMes(el.dataset.mk); await gravarMes(el.dataset.mk).catch(() => {}); agendarPortal(); redesenhar(() => telaEquipe(S.ctxEquipe)); break; }
     case 'vtAuto': {
       const Mp = await mes(el.dataset.mk), fo = ((Mp.folha || {})[el.dataset.f]) || {};
       delete fo.vtDias; delete fo.vaDias; salvarMes(el.dataset.mk); await gravarMes(el.dataset.mk).catch(() => {});
@@ -4345,6 +4372,13 @@ $app.addEventListener('change', async (ev) => {
       else e[k] = num(el.value);
     }
     await salvarCfg(); status('Salvo ✓'); redesenhar(() => telaCCT()); return;
+  }
+  if (el.dataset.premioate) {
+    if (S.leitura) return;
+    const mk = el.dataset.premioate, M = await mes(mk);
+    if (el.value) M.premioAte = el.value; else delete M.premioAte;
+    M.folhaApp = true; salvarMes(mk); await gravarMes(mk).catch(() => {}); agendarPortal();
+    toast(el.value ? `Premiação de ${nomeMes(mk).split(' ')[0]} contada até ${dataBR(el.value).slice(0, 5)}; o resto entra no próximo pagamento` : 'Premiação do mês inteiro'); redesenhar(() => telaEquipe(S.ctxEquipe)); return;
   }
   if (el.dataset.vaferias || el.dataset.vaferiasf) {
     if (S.leitura) return;
