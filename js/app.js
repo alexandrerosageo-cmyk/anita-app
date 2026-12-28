@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.59.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.59.0';
-import * as A from './analise.js?v=2.59.0';
-import * as V from './convenio.js?v=2.59.0';
-import * as K from './cct.js?v=2.59.0';
-import * as P from './ponto.js?v=2.59.0';
-import * as E from './escala.js?v=2.59.0';
-import * as CT from './contas.js?v=2.59.0';
-const PDFM = () => import('./pdfmini.js?v=2.59.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.59.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.59.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.59.0';
+import * as C from './calc.js?v=2.60.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.60.0';
+import * as A from './analise.js?v=2.60.0';
+import * as V from './convenio.js?v=2.60.0';
+import * as K from './cct.js?v=2.60.0';
+import * as P from './ponto.js?v=2.60.0';
+import * as E from './escala.js?v=2.60.0';
+import * as CT from './contas.js?v=2.60.0';
+const PDFM = () => import('./pdfmini.js?v=2.60.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.60.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.60.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.60.0';
 
-const VERSAO = '2.59.0';
+const VERSAO = '2.60.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1027,7 +1027,7 @@ function fixosExplicados(f) {
     <p class="mini">Valores de um mês cheio com o salário base de ${brl(sal)}. Entram todo mês na folha de ${esc((f.nome || '').split(' ')[0])} (na tela da Equipe dá para não lançar num mês). Bases pela CCT e pela lei: caixa 10% do salário (cl. 6ª); insalubridade 20% do salário mínimo nacional (cl. 9ª); VT até 6% do salário base, nunca mais que o VT do mês.</p>`;
 }
 // folha do mês seguinte (VT/VA adiantados) com a escolha de pagar ou não o VA: no mês todo (Mp.vaNao) ou por pessoa (vaOff)
-const folhaProx = (Mp, fid) => { const fo = ((Mp && Mp.folha) || {})[fid] || {}; return Mp && Mp.vaNao ? { ...fo, vaOff: true } : fo; };
+const folhaProx = (Mp, fid) => { const fo = ((Mp && Mp.folha) || {})[fid] || {}; const { vaOff, ...resto } = fo; return { ...resto, vaFerias: fo.vaFerias != null ? fo.vaFerias : !!(Mp && Mp.vaFerias) }; };
 async function telaEquipe(mk) {
   const M = await mes(mk);
   const ap = C.apuraMes(mk, M, S.cfg, S.funcs);
@@ -1059,14 +1059,14 @@ async function telaEquipe(mk) {
       return `${man ? `<span class="alerta">✎ dias digitados à mão</span> <button class="btn link mini" data-act="vtAuto" data-f="${l.f.id}" data-mk="${mkProx}">usar o calendário</button>` : esc2 ? 'dias pelo calendário' : '<span class="neg">sem escala: dias úteis</span>'}${fer ? ` · 🏖 ${fer} dias de férias em ${nP}` : ''}`; };
     const pagamento = `<section class="card pagamento"><h3>💵 Pagamento de ${dataBR(diaPg)}</h3>
       <p class="mini">No dia ${dataBR(diaPg)} vão juntos: o que foi <b>trabalhado em ${nM}</b> (premiação, extras, descontos) e o <b>adiantamento de ${nP}</b> (VT por PIX e VA no cartão, pelos dias que cada um vai trabalhar em ${nP}).</p>
-      ${temVA ? `<label class="chk va-chk"><input type="checkbox" data-vames="${mkProx}" ${Mp.vaNao ? '' : 'checked'} ${S.leitura ? 'disabled' : ''}> <b>Pagar VA de ${nP}</b> <small>(desmarque para não pagar VA neste mês; dá para desmarcar só de uma pessoa na coluna VA)</small></label>` : ''}
+      ${temVA && linhas.some((l) => C.diasFeriasNoMes(l.f, mkProx)) ? `<label class="chk va-chk"><input type="checkbox" data-vaferias="${mkProx}" ${Mp.vaFerias ? 'checked' : ''} ${S.leitura ? 'disabled' : ''}> <b>Pagar VA também nos dias de férias</b> em ${nP} <small>(a CCT só obriga pelos dias trabalhados; marcado, quem tira férias recebe o VA dos dias em que trabalharia. Dá para marcar ou desmarcar por pessoa na coluna VA)</small></label>` : ''}
       <div class="rola"><table class="tab resumo-folha pg2"><thead>
         <tr class="grupo"><th></th><th colspan="3">Trabalhado em ${nM}</th><th colspan="${temVA ? 3 : 2}">Adiantado para ${nP}</th><th></th></tr>
         <tr><th>Nome</th><th>Premiação</th><th>Extras</th><th>Desc.</th><th>Dias em ${nP}</th><th>VT <small>PIX</small></th>${temVA ? '<th>VA <small>cartão</small></th>' : ''}<th>PIX no dia 1º</th></tr></thead><tbody>
       ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b><small>${origem(l)}</small></td><td>${brl(l.r.premio)}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td>
         <td class="adi"><input class="mini-in" inputmode="numeric" data-folha-prox="${l.f.id}" value="${l.vtProx.vtDias}" title="dias de trabalho em ${nomeMes(mkProx)} (VT e VA)"></td>
         <td class="adi">${brl(l.vtProx.vt)}<small>${l.vtProx.vtDias} × ${brl(l.vtProx.vtDia)}</small></td>
-        ${temVA ? `<td class="adi"><label class="chk"><input type="checkbox" data-vaoff="${l.f.id}" data-mk="${mkProx}" ${l.vtProx.temVa ? 'checked' : ''} ${S.leitura || Mp.vaNao || l.f.semVa ? 'disabled' : ''}> ${l.vtProx.temVa ? brl(l.vtProx.va) : '<span class="mini">não paga</span>'}</label>${l.f.semVa ? '<small>sem VA no cadastro</small>' : ''}</td>` : ''}
+        ${temVA ? `<td class="adi">${l.vtProx.temVa ? brl(l.vtProx.va) : '—'}<small>${l.vtProx.vaDias} dias${l.vtProx.vaFerDias ? ` (${l.vtProx.vaFerDias} de férias)` : ''}</small>${l.f.semVa ? '<small>sem VA no cadastro</small>' : C.diasFeriasNoMes(l.f, mkProx) && l.vtProx.temVa != null ? `<label class="chk mini"><input type="checkbox" data-vaferiasf="${l.f.id}" data-mk="${mkProx}" ${folhaProx(Mp, l.f.id).vaFerias ? 'checked' : ''} ${S.leitura ? 'disabled' : ''}> VA nas férias</label>` : ''}</td>` : ''}
         <td><b>${brl(C.r2(l.r.variavel + l.vtProx.vt))}</b></td></tr>`).join('')}
       <tr class="tot"><td>Total</td><td>${brl(somaP((l) => l.r.premio))}</td><td>${brl(somaP((l) => l.r.extras))}</td><td>${somaP((l) => l.r.descontos) ? '−' + brl(somaP((l) => l.r.descontos)) : '—'}</td><td></td><td>${brl(somaP((l) => l.vtProx.vt))}</td>${temVA ? `<td>${brl(somaP((l) => l.vtProx.va))}</td>` : ''}<td><b>${brl(somaP((l) => l.r.variavel + l.vtProx.vt))}</b></td></tr>
       </tbody></table></div>
@@ -4346,13 +4346,15 @@ $app.addEventListener('change', async (ev) => {
     }
     await salvarCfg(); status('Salvo ✓'); redesenhar(() => telaCCT()); return;
   }
-  if (el.dataset.vames || el.dataset.vaoff) {
+  if (el.dataset.vaferias || el.dataset.vaferiasf) {
     if (S.leitura) return;
-    const mkP = el.dataset.vames || el.dataset.mk, Mp = await mes(mkP);
-    if (el.dataset.vames) { if (el.checked) delete Mp.vaNao; else Mp.vaNao = true; }
-    else { Mp.folha = Mp.folha || {}; const fo = Mp.folha[el.dataset.vaoff] = Mp.folha[el.dataset.vaoff] || {}; if (el.checked) delete fo.vaOff; else fo.vaOff = true; }
+    const mkP = el.dataset.vaferias || el.dataset.mk, Mp = await mes(mkP);
+    if (el.dataset.vaferias) {
+      if (el.checked) Mp.vaFerias = true; else delete Mp.vaFerias;
+      delete Mp.vaNao; for (const fo of Object.values(Mp.folha || {})) { delete fo.vaFerias; delete fo.vaOff; } // a escolha geral vale para todos
+    } else { Mp.folha = Mp.folha || {}; const fo = Mp.folha[el.dataset.vaferiasf] = Mp.folha[el.dataset.vaferiasf] || {}; fo.vaFerias = el.checked; }
     Mp.folhaApp = true; salvarMes(mkP); await gravarMes(mkP).catch(() => {}); agendarPortal();
-    toast(el.dataset.vames ? (el.checked ? `VA de ${nomeMes(mkP).split(' ')[0]} será pago` : `Sem VA em ${nomeMes(mkP).split(' ')[0]}`) : 'Salvo'); redesenhar(() => telaEquipe(S.ctxEquipe)); return;
+    toast(el.checked ? 'VA dos dias de férias será pago' : 'Sem VA nos dias de férias'); redesenhar(() => telaEquipe(S.ctxEquipe)); return;
   }
   if (el.dataset.fixobase) {
     const f = S.funcs.find((x) => x.id === el.dataset.fixobase); if (!f || S.leitura) return;
