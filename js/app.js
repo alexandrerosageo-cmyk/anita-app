@@ -11,7 +11,7 @@ import { EMAIL_BACKUP } from './firebase-config.js';
 import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js';
 import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js';
 
-const VERSAO = '2.50.2';
+const VERSAO = '2.51.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1540,7 +1540,7 @@ async function telaPontoEquipe(mk) {
       if (!P.expediente(h, iso) && !dd.marcas.length) continue;
       const s = P.saldoDia(dd, h), ex = extraDoDia(M, f.id, iso), pagoMin = minPagos(M, f.id, iso, s.saldo);
       const ctxE = ctxEscala(), rd = E.diaDe(ctxE.pessoas.find((x) => x.id === f.id) || E.pessoaDe(f), iso, ctxE);
-      linhas.push({ iso, dd, ...s, pago: !!ex, pagoMin, pagoValor: ex ? Number(ex.valor) || 0 : 0, cobre: rd.motivo === 'cobre férias' ? rd : null, ferias: rd.motivo === 'férias' });
+      linhas.push({ iso, dd, ...s, pago: !!ex, pagoMin, pagoValor: ex ? Number(ex.valor) || 0 : 0, cobre: rd.motivo === 'cobre férias' || rd.motivo === 'folga trabalhada' ? rd : null, ferias: rd.motivo === 'férias' });
     }
     const trab = linhas.reduce((a, l) => a + l.trab, 0), prev = linhas.reduce((a, l) => a + l.previsto, 0);
     const nSemAlm = linhas.filter((l) => l.semAlmoco).length, nInc = linhas.filter((l) => l.incompleto).length;
@@ -1555,7 +1555,7 @@ async function telaPontoEquipe(mk) {
         <div class="kpi"><small>Pago como extra</small><b>${brl(pagoR)}</b></div></div>
       ${nSemAlm || nInc ? `<p class="mini alerta">⚠ ${nSemAlm ? `${nSemAlm} dia${nSemAlm > 1 ? 's' : ''} sem marcar o almoço (o intervalo previsto foi descontado do banco)` : ''}${nSemAlm && nInc ? ' · ' : ''}${nInc ? `${nInc} dia${nInc > 1 ? 's' : ''} com marcação incompleta` : ''}. Linhas em amarelo: confira e corrija se for o caso.</p>` : ''}
       ${linhas.length ? `<div class="rola"><table class="tab ponto-tab"><thead><tr><th>Dia</th><th>Entr.</th><th>Alm.</th><th>Volta</th><th>Saída</th><th class="r">Trab.</th><th class="r">Saldo</th><th>Extra</th></tr></thead><tbody>
-      ${linhas.map((l) => `<tr class="${l.pago ? 'pago' : ''} ${l.semAlmoco || l.incompleto ? 'pt-falta' : ''}"><td>${l.iso.slice(8)}/${l.iso.slice(5, 7)}<small>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(l.iso + 'T12:00').getDay()]}</small>${l.cobre ? `<small class="tag-cob">cobre férias de ${esc(((S.funcs.find((x) => x.id === l.cobre.de) || {}).nome || '').split(' ')[0])} · ${l.cobre.forma === 'extra' ? 'pagar extra' : l.cobre.forma === 'nenhuma' ? 'sem extra' : 'banco'}</small>` : ''}${l.ferias ? '<small class="tag-cob">férias</small>' : ''}${l.sabComp ? `<small class="tag-cob" title="a semana com sábado soma menos que o limite semanal; horas a mais no mês (ex.: cobrindo folga) compensam isso antes de ir para o banco">sábado curto: ${P.fmtHoras(l.sabComp.falta)} a compensar no mês</small>` : ''}</td>${P.TIPOS.map(([k]) => `<td>${cel(l, k)}</td>`).join('')}
+      ${linhas.map((l) => `<tr class="${l.pago ? 'pago' : ''} ${l.semAlmoco || l.incompleto ? 'pt-falta' : ''}"><td>${l.iso.slice(8)}/${l.iso.slice(5, 7)}<small>${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][new Date(l.iso + 'T12:00').getDay()]}</small>${l.cobre ? `<small class="tag-cob">${l.cobre.motivo === 'folga trabalhada' ? 'folga trabalhada (dia inteiro)' : 'cobre'} férias de ${esc(((S.funcs.find((x) => x.id === l.cobre.de) || {}).nome || '').split(' ')[0])} · ${l.cobre.forma === 'extra' ? 'pagar extra' : l.cobre.forma === 'nenhuma' ? 'sem extra' : 'banco'}</small>` : ''}${l.ferias ? '<small class="tag-cob">férias</small>' : ''}${l.sabComp ? `<small class="tag-cob" title="a semana com sábado soma menos que o limite semanal; horas a mais no mês (ex.: cobrindo folga) compensam isso antes de ir para o banco">sábado curto: ${P.fmtHoras(l.sabComp.falta)} a compensar no mês</small>` : ''}</td>${P.TIPOS.map(([k]) => `<td>${cel(l, k)}</td>`).join('')}
         <td class="r">${P.fmtHoras(l.trab)}${l.semAlmoco ? `<small class="alerta">sem almoço: −${l.almocoPrevisto} min</small>` : l.incompleto ? '<small class="alerta">marcação incompleta</small>' : ''}</td><td class="r ${l.saldo > 0 ? 'pos' : l.saldo < 0 ? 'neg' : ''}">${l.dd.marcas.length ? P.fmtSaldo(l.saldo) : '—'}</td>
         <td>${l.saldo > 0 || l.pago ? `<div class="extra-cel"><input class="hora-in" inputmode="numeric" data-pextra="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}" value="${l.pagoMin ? P.minParaHora(l.pagoMin) : ''}" placeholder="0:00" title="horas a pagar (até ${P.fmtHoras(Math.max(0, l.saldo))})"><button class="btn link mini" data-act="extraTudo" data-f="${f.id}" data-dia="${l.iso}" data-max="${Math.max(0, l.saldo)}">tudo</button>
           <small>${l.pagoMin ? `paga ${P.fmtHoras(l.pagoMin)} = ${brl(l.pagoValor)}${l.saldo - l.pagoMin > 0 ? ` · banco ${P.fmtHoras(l.saldo - l.pagoMin)}` : ''}` : `tudo no banco · pagar tudo: ${brl(P.valorExtra(Math.max(0, l.saldo), f.salario, S.divisorHora))}`}</small></div>` : ''}</td></tr>`).join('')}
@@ -1834,7 +1834,7 @@ async function telaCalendario(mk) {
       const iso = `${m}-${String(d).padStart(2, '0')}`, x = diaEscala(iso, ctx);
       const cls = x.tipo !== 'aberto' ? x.tipo : `${new Date(iso + 'T12:00').getDay() === 6 ? 'sab' : ''} ${x.alerta ? 'alerta' : ''}`;
       const corpo = x.tipo === 'domingo' ? '' : x.tipo === 'fechado' ? '<i>fechado</i>'
-        : x.trab.map((t) => `<span class="cal-p" style="background:${cor[t.p.id]}">${esc(ini(t.p).slice(0, 3))}</span>`).join('') + x.ferias.map((p) => `<span class="cal-p fer" style="color:${cor[p.id]}">🏖${esc(ini(p).slice(0, 3))}</span>`).join('');
+        : x.trab.map((t) => `<span class="cal-p ${t.motivo === 'folga trabalhada' ? 'ftrab' : ''}" style="background:${cor[t.p.id]}">${esc(ini(t.p).slice(0, 3))}${t.motivo === 'folga trabalhada' ? '★' : ''}</span>`).join('') + x.ferias.map((p) => `<span class="cal-p fer" style="color:${cor[p.id]}">🏖${esc(ini(p).slice(0, 3))}</span>`).join('');
       cels += `<button class="cal-d ${cls} ${S.calDia === iso ? 'sel' : ''}" data-act="calDia" data-dia="${iso}"><b>${d}</b>${corpo}</button>`;
     }
     return `<section class="card cal-mes"><h3>${nomeMes(m)}</h3><div class="cal-sem">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((x) => `<span>${x}</span>`).join('')}</div><div class="cal-grade">${cels}</div></section>`;
@@ -1844,7 +1844,7 @@ async function telaCalendario(mk) {
     const x = diaEscala(iso, ctx), nomeD = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(iso + 'T12:00').getDay()];
     if (x.tipo !== 'aberto') return `<p><b>${nomeD} ${dataBR(iso)}</b>: ${x.tipo === 'fechado' ? 'não abrimos' : 'fechado (domingo)'}</p>`;
     return `<p><b>${nomeD} ${dataBR(iso)}</b>${x.alerta ? ` <span class="neg">⚠ ${x.alerta}</span>` : ''}</p>
-      ${x.trab.map((t) => `<div class="cal-lin"><span class="cal-p" style="background:${cor[t.p.id]}">${esc(ini(t.p))}</span> ${E.mh(t.t.e)}–${E.mh(t.t.s)} <small>${t.p.atende ? 'atendente' : 'lavador'}${t.motivo === 'cobre férias' ? ' · cobre férias' : t.motivo === 'cobertura' ? ' · cobre folga' : ''}</small></div>`).join('')}
+      ${x.trab.map((t) => `<div class="cal-lin"><span class="cal-p" style="background:${cor[t.p.id]}">${esc(ini(t.p))}</span> ${E.mh(t.t.e)}–${E.mh(t.t.s)} <small>${t.p.atende ? 'atendente' : 'lavador'}${t.motivo === 'cobre férias' ? ' · cobre férias' : t.motivo === 'folga trabalhada' ? ` · <b>trabalha na folga</b> (cobre férias; ${t.forma === 'extra' ? 'paga como extra' : 'vai para o banco'})` : t.motivo === 'cobertura' ? ' · cobre folga' : ''}</small></div>`).join('')}
       ${x.ferias.length ? `<p class="mini">🏖 De férias: ${x.ferias.map((p) => esc(ini(p))).join(', ')}</p>` : ''}
       ${x.folga.length ? `<p class="mini">Folga: ${x.folga.map((p) => esc(ini(p))).join(', ')}</p>` : ''}`;
   })();
@@ -1852,7 +1852,7 @@ async function telaCalendario(mk) {
   const cf = E.conflitosFerias(ctx.sabados, ctx.pessoas, `${mk}-01`).filter((c) => meses.includes(c.sab.slice(0, 7)));
   const corpo = `<p><a href="#/escala/${mk}" class="btn link">‹ Escala</a></p>
   <div class="navdata"><a class="btn ic" href="#/calendario/${somaMes(mk, -1)}">‹</a><b>${nomeMes(mk).split(' ')[0]} e ${nomeMes(meses[1])}</b><a class="btn ic" href="#/calendario/${somaMes(mk, 1)}">›</a></div>
-  <div class="cal-leg">${ctx.pessoas.map((p) => `<span><span class="cal-p" style="background:${cor[p.id]}">${esc(ini(p).slice(0, 3))}</span> ${esc(ini(p))} <small>${p.atende ? 'atend.' : 'lav.'}</small></span>`).join('')}<span><span class="cal-p fer">🏖</span> férias</span></div>
+  <div class="cal-leg">${ctx.pessoas.map((p) => `<span><span class="cal-p" style="background:${cor[p.id]}">${esc(ini(p).slice(0, 3))}</span> ${esc(ini(p))} <small>${p.atende ? 'atend.' : 'lav.'}</small></span>`).join('')}<span><span class="cal-p fer">🏖</span> férias</span><span>★ trabalha na folga (cobre férias)</span></div>
   ${cf.length ? `<section class="card alerta-card">🏖 Sábado marcado para quem está de férias: ${cf.map((c) => `${dataBR(c.sab).slice(0, 5)} ${esc(ini(ctx.pessoas.find((p) => p.id === c.id)))}`).join(' · ')}${S.leitura ? '' : ' <button class="btn" data-act="escFerias">Ajustar</button>'}</section>` : ''}
   ${alertas.length ? `<section class="card alerta-card">⚠ Dias descobertos: ${alertas.join(' · ')}</section>` : ''}
   <section class="card cal-det" id="calDet">${det}</section>
@@ -1885,7 +1885,7 @@ async function pdfCalendario(meses, ctx, cor) {
       if (x.tipo === 'fechado') { d.texto(cx + cw / 2, cy + ch / 2 + 3, 'Não abrimos', { tam: 8, cor: '#777777', alinha: 'centro' }); continue; }
       if (x.tipo !== 'aberto') continue;
       let ly = cy + 22; const lh = Math.min(10, (ch - 24) / Math.max(1, x.trab.length + (x.ferias.length ? 1 : 0)));
-      for (const t of x.trab) { d.retangulo(cx + 4, ly - 6.5, 6, 6, { preenche: cor[t.p.id] }); d.texto(cx + 12, ly, d.caber(`${t.p.nome.split(' ')[0]} ${E.mh(t.t.e)}–${E.mh(t.t.s)}`, cw - 16, 6.8), { tam: 6.8 }); ly += lh; }
+      for (const t of x.trab) { d.retangulo(cx + 4, ly - 6.5, 6, 6, { preenche: cor[t.p.id] }); d.texto(cx + 12, ly, d.caber(`${t.p.nome.split(' ')[0]} ${E.mh(t.t.e)}–${E.mh(t.t.s)}${t.motivo === 'folga trabalhada' ? ' *folga trab.' : ''}`, cw - 16, 6.8), { tam: 6.8, negrito: t.motivo === 'folga trabalhada' }); ly += lh; }
       if (x.ferias.length) d.texto(cx + 4, ly, d.caber('Férias: ' + x.ferias.map((p) => p.nome.split(' ')[0]).join(', '), cw - 8, 6.3), { tam: 6.3, cor: '#a16207' });
       if (x.alerta) d.texto(cx + cw - 4, cy + 11, x.alerta, { tam: 6.3, negrito: true, cor: '#d33333', alinha: 'dir' });
     }
@@ -2795,7 +2795,7 @@ async function telaFerias() {
     ${proximas.map(({ f, v }) => `<tr><td><b>${esc(f.nome.split(' ')[0])}</b></td><td>${dataBR(v.ini).slice(0, 5)} a ${dataBR(v.fim).slice(0, 5)}/${v.fim.slice(2, 4)}</td><td>${E.diasEntre(v.ini, v.fim)}</td><td>${v.cobre ? `${esc(nome(v.cobre))} <small>${(FORMAS_COB.find(([k]) => k === (v.forma || 'banco')) || [])[1] || ''}</small>` : '—'}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="mini">Nenhuma férias marcada daqui para frente.</p>'}
     ${conflitos.length ? `<p class="mini neg">⚠ ${conflitos.join(' · ')}</p>` : ''}
-    <p class="mini">Durante as férias o funcionário sai da escala e do ponto, não recebe prêmio diário nos dias de férias, recebe o <b>bônus mensal proporcional</b> aos dias úteis fora das férias e <b>não recebe VT nem VA</b> dos dias de férias (o VT do mês já desconta esses dias). Quem cobre faz o horário de cobertura da ficha (ou o normal) e aparece na escala e no ponto como "cobre férias"; as horas a mais dele vão para o banco ou são pagas como extra, conforme escolhido aqui (confirme os dias pagos na tela de Ponto).</p>
+    <p class="mini">Durante as férias o funcionário sai da escala e do ponto, não recebe prêmio diário nos dias de férias, recebe o <b>bônus mensal proporcional</b> aos dias úteis fora das férias e <b>não recebe VT nem VA</b> dos dias de férias (o VT do mês já desconta esses dias). Quem cobre faz o horário de cobertura da ficha (ou o normal) e aparece na escala e no ponto como "cobre férias"; se o dia for a folga dele pelo sábado trabalhado, ele trabalha mesmo assim e o dia inteiro conta como hora a mais; as horas a mais dele vão para o banco ou são pagas como extra, conforme escolhido aqui (confirme os dias pagos na tela de Ponto).</p>
     <p class="mini">Regras da CLT: até 3 períodos, um com pelo menos 14 dias e os outros com pelo menos 5; não começar nos 2 dias antes do descanso semanal; avisar com 30 dias e pagar (com 1/3) até 2 dias antes do início.</p>
   </section>
   ${cards}`;

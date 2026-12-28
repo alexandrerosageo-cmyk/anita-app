@@ -83,9 +83,13 @@ export function diaDe(p, iso, ctx) {
     const vai = marcado ? marcado.includes(p.id) : !rodizioValendo(ctx, iso) && !!p.dias[6];
     return vai ? { t: turno(p.dias[6] || { e: '09:30', s: '15:30', a: 15 }), motivo: 'sábado' } : { t: null, motivo: 'folga' };
   }
-  if (folgaAposSabado(p, iso, ctx)) return { t: null, motivo: 'folga do sábado' };
   // cobre as férias de um colega (indicado nas férias) ou a folga de sábado de um colega da mesma função
   const feriasDe = (ctx.pessoas || []).find((o) => o.id !== p.id && (feriasEm(o, iso) || {}).cobre === p.id);
+  if (folgaAposSabado(p, iso, ctx)) {
+    // quem cobre férias trabalha também no dia da folga do sábado: o dia inteiro vira banco de horas ou extra (como escolhido nas férias)
+    if (feriasDe) { const t = turno(p.cobertura) || turno(p.dias[d]); if (t) return { t, motivo: 'folga trabalhada', de: feriasDe.id, forma: feriasEm(feriasDe, iso).forma }; }
+    return { t: null, motivo: 'folga do sábado' };
+  }
   if (feriasDe) { const t = turno(p.cobertura) || turno(p.dias[d]); if (t) return { t, motivo: 'cobre férias', de: feriasDe.id, forma: feriasEm(feriasDe, iso).forma }; }
   if (p.cobertura && (ctx.pessoas || []).some((o) => o.id !== p.id && o.funcao === p.funcao && folgaAposSabado(o, iso, ctx))) {
     const t = turno(p.cobertura); if (t) return { t, motivo: 'cobertura' };
@@ -215,8 +219,9 @@ export function conflitosFerias(sabados, pessoas, desde = '0000') {
 export function calendario(p, de, ate, ctx) {
   const out = {};
   for (let iso = de; iso <= ate; iso = addDias(iso, 1)) {
-    const { t } = diaDe(p, iso, ctx);
-    out[iso] = t ? { ini: t.e, fim: t.s, almoco: t.a, previsto: t.trab } : null;
+    const { t, motivo, forma } = diaDe(p, iso, ctx);
+    // folga trabalhada: nada previsto, então todas as horas do dia vão para o banco ou para extra
+    out[iso] = t ? { ini: t.e, fim: t.s, almoco: t.a, previsto: motivo === 'folga trabalhada' ? 0 : t.trab, ...(motivo === 'folga trabalhada' ? { folgaTrab: true, forma: forma || 'banco' } : {}) } : null;
   }
   return out;
 }
