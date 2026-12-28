@@ -3,8 +3,8 @@
 //  - "local": salvo só neste aparelho (para testar antes de configurar o Firebase)
 // Coleções: config/app, funcionarios/{id}, frota/lista, meses/{AAAA-MM}
 
-import { FIREBASE_PADRAO } from './firebase-config.js?v=2.56.0';
-import { mesclar } from './mesclar.js?v=2.56.0';
+import { FIREBASE_PADRAO } from './firebase-config.js?v=2.56.1';
+import { mesclar } from './mesclar.js?v=2.56.1';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const LS_CFG = 'anita.firebaseConfig';
