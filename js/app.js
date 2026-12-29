@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.74.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.74.0';
-import * as A from './analise.js?v=2.74.0';
-import * as V from './convenio.js?v=2.74.0';
-import * as K from './cct.js?v=2.74.0';
-import * as P from './ponto.js?v=2.74.0';
-import * as E from './escala.js?v=2.74.0';
-import * as CT from './contas.js?v=2.74.0';
-const PDFM = () => import('./pdfmini.js?v=2.74.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.74.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.74.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.74.0';
+import * as C from './calc.js?v=2.74.1';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.74.1';
+import * as A from './analise.js?v=2.74.1';
+import * as V from './convenio.js?v=2.74.1';
+import * as K from './cct.js?v=2.74.1';
+import * as P from './ponto.js?v=2.74.1';
+import * as E from './escala.js?v=2.74.1';
+import * as CT from './contas.js?v=2.74.1';
+const PDFM = () => import('./pdfmini.js?v=2.74.1');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.74.1';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.74.1';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.74.1';
 
-const VERSAO = '2.74.0';
+const VERSAO = '2.74.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1135,7 +1135,7 @@ async function telaEquipe(mk) {
         <tr><th>Nome</th><th>Premiação</th><th>Extras</th><th>Desc.</th><th>Dias em ${nP}</th><th>VT <small>PIX</small></th>${temVA ? `<th>VA <small>${vaPorPix(Mp) ? 'PIX' : 'cartão'}</small></th>` : ''}<th>PIX no dia 1º</th></tr></thead><tbody>
       ${linhas.map((l) => `<tr><td><b>${esc(l.f.nome)}</b><small>${origem(l)}</small></td><td>${brl(l.r.premio)}${l.pf && l.pf.corte && txtCorte(l.pf.corte) ? `<small>${txtCorte(l.pf.corte)}</small>` : ''}</td><td>${l.r.extras ? brl(l.r.extras) : '—'}</td><td>${l.r.descontos ? '−' + brl(l.r.descontos) : '—'}</td>
         <td class="adi"><input class="mini-in" inputmode="numeric" data-folha-prox="${l.f.id}" value="${l.vtProx.vtDias}" title="dias de trabalho em ${nomeMes(mkProx)} (VT e VA)"></td>
-        <td class="adi">${brl(l.vtProx.vtLiq)}<small>${l.vtProx.vtDias} × ${brl(l.vtProx.vtDia)}${l.vtProx.vtDesc ? `<br>− desconto do VT ${brl(l.vtProx.vtDesc)}${l.vtProx.vtDescFerias ? ` (proporcional: ${30 - l.vtProx.vtDescFerias}/30, fora das férias)` : ''}` : ''}</small></td>
+        <td class="adi">${brl(l.vtProx.vtLiq)}<small>${l.vtProx.vtDias} × ${brl(l.vtProx.vtDia)}${l.vtProx.vtDesc ? `<br>− desconto do VT ${brl(l.vtProx.vtDesc)}${l.vtProx.vtDescFerias ? ` (proporcional aos dias trabalhados: ${l.vtProx.vtDias} de ${l.vtProx.vtDescFerias})` : ''}` : ''}</small></td>
         ${temVA ? `<td class="adi">${l.vtProx.temVa ? brl(l.vtProx.va) : '—'}<small>${l.vtProx.vaDias} dias${l.vtProx.vaFerDias ? ` (${l.vtProx.vaFerDias} de férias)` : ''}</small>${l.f.semVa ? '<small>sem VA no cadastro</small>' : C.diasFeriasNoMes(l.f, mkProx) && l.vtProx.temVa != null ? `<label class="chk mini"><input type="checkbox" data-vaferiasf="${l.f.id}" data-mk="${mkProx}" ${folhaProx(Mp, l.f.id).vaFerias ? 'checked' : ''} ${S.leitura ? 'disabled' : ''}> VA nas férias</label>` : ''}</td>` : ''}
         <td><b>${brl(pixDia1(l))}</b></td></tr>
         <tr class="sub"><td colspan="${temVA ? 8 : 7}"><details class="prev-func"><summary>👁 Ver como aparece no app de ${esc(l.f.nome.split(' ')[0])}</summary>${tabPagto(pgPrevia(l))}</details></td></tr>`).join('')}
@@ -2059,7 +2059,7 @@ function tabPagto(pg) {
     ${(pg.descontos || []).map((e) => lin(`− ${esc(e.desc)}`, '−' + brl(e.valor))).join('')}
     ${pg.mkVt ? cab(`Adiantado para ${nV}`) : ''}
     ${pg.mkVt ? lin(`Vale-transporte<small>${pg.vtDias} dias de trabalho × ${brl(pg.vtDia)}</small>`, brl(vtBruto)) : ''}
-    ${pg.vtDesc ? lin(`− Desconto do vale-transporte<small>até 6% do salário base${pg.vtDescFerias ? `, proporcional aos dias fora das férias (${30 - pg.vtDescFerias}/30)` : ''}</small>`, '−' + brl(pg.vtDesc)) : ''}
+    ${pg.vtDesc ? lin(`− Desconto do vale-transporte<small>até 6% do salário base${pg.vtDescFerias ? `, proporcional aos dias trabalhados (${pg.vtDias} de ${pg.vtDescFerias})` : ''}</small>`, '−' + brl(pg.vtDesc)) : ''}
     ${pg.va && pg.vaPix ? lin(`Vale-alimentação<small>${pg.vaDias} dias${pg.vaFerDias ? ` (${pg.vaFerDias} de férias)` : ''}</small>`, brl(pg.va)) : ''}
     ${lin('<b>Total no PIX</b>', `<b>${brl(pg.total)}</b>`, 'tot')}
     ${pg.va && !pg.vaPix ? lin(`Vale-alimentação no cartão de benefício<small>${pg.vaDias} dias${pg.vaFerDias ? ` (${pg.vaFerDias} de férias)` : ''}</small>`, brl(pg.va)) : ''}
