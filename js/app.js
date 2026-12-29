@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.74.1';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.74.1';
-import * as A from './analise.js?v=2.74.1';
-import * as V from './convenio.js?v=2.74.1';
-import * as K from './cct.js?v=2.74.1';
-import * as P from './ponto.js?v=2.74.1';
-import * as E from './escala.js?v=2.74.1';
-import * as CT from './contas.js?v=2.74.1';
-const PDFM = () => import('./pdfmini.js?v=2.74.1');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.74.1';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.74.1';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.74.1';
+import * as C from './calc.js?v=2.74.2';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.74.2';
+import * as A from './analise.js?v=2.74.2';
+import * as V from './convenio.js?v=2.74.2';
+import * as K from './cct.js?v=2.74.2';
+import * as P from './ponto.js?v=2.74.2';
+import * as E from './escala.js?v=2.74.2';
+import * as CT from './contas.js?v=2.74.2';
+const PDFM = () => import('./pdfmini.js?v=2.74.2');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.74.2';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.74.2';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.74.2';
 
-const VERSAO = '2.74.1';
+const VERSAO = '2.74.2';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -3512,7 +3512,7 @@ async function telaAnalise(tipo, ref) {
   <section class="card"><h3>Evolução</h3>
     ${an.porMes.length > 1
       ? graficoBarras(an.porMes, { valor: (m) => m.contados, rotulo: (m) => `${m.mk.slice(5)}/${m.mk.slice(2, 4)}`, fmt: (v) => String(v), destaque: (m) => m.contados === Math.max(...an.porMes.map((x) => x.contados)) })
-        + `<table class="tab"><thead><tr><th>Mês</th><th>Carros</th><th>Receita</th><th>Lavagens</th><th>Resultado</th></tr></thead><tbody>${an.porMes.map((m) => `<tr data-href="#/mes/${m.mk}"><td>${nomeMes(m.mk).replace(/ (\d{4})$/, '/$1').slice(0, 3)}/${m.mk.slice(2, 4)}</td><td>${m.contados}</td><td>${brl(m.receita)}</td><td>${brl(m.valorPagas)}</td><td class="${m.resultado < 0 ? 'neg' : ''}">${m.resultado == null ? '<small>parcial</small>' : brl(m.resultado)}</td></tr>`).join('')}</tbody></table>`
+        + `<table class="tab"><thead><tr><th>Mês</th><th>Carros</th><th>Receita</th><th>Lavagens</th><th>Despesas</th><th>Resultado</th></tr></thead><tbody>${an.porMes.map((m) => `<tr data-href="#/mes/${m.mk}"><td>${nomeMes(m.mk).replace(/ (\d{4})$/, '/$1').slice(0, 3)}/${m.mk.slice(2, 4)}</td><td>${m.contados}</td><td>${brl(m.receita)}</td><td>${brl(m.valorPagas)}</td><td>${m.despesas == null ? '<small>parcial</small>' : brl(m.despesas)}</td><td class="${m.resultado < 0 ? 'neg' : ''}">${m.resultado == null ? '<small>parcial</small>' : brl(m.resultado)}</td></tr>`).join('')}</tbody></table>`
       : graficoBarras(an.dias, { valor: (d) => d.contados, rotulo: (d) => String(Number(d.iso.slice(8))), fmt: (v) => String(v), destaque: (d) => d.contados >= (Number(S.cfg.metaDia) || 10) })}
   </section>
 
