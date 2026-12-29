@@ -10,6 +10,10 @@ service cloud.firestore {
     function acesso() {
       return get(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid)).data;
     }
+    // função do colega de férias passada para quem cobre, só durante as férias
+    function delegAtiva(d) {
+      return d != null && request.time >= d.de && request.time <= d.ate;
+    }
     // funcionário com acesso liberado, só para os próprios dados
     function funcionario(fid) {
       return request.auth != null
@@ -62,7 +66,7 @@ service cloud.firestore {
     function podeNF() {
       return request.auth != null
         && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
-        && acesso().nf == true;
+        && (acesso().nf == true || delegAtiva(acesso().get('deleg', {}).get('nf', null)));
     }
     function perfilNF() {
       return request.auth != null && request.auth.token.email != null
@@ -150,7 +154,7 @@ service cloud.firestore {
     function podeCompras() {
       return request.auth != null
         && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
-        && acesso().compras == true;
+        && (acesso().compras == true || delegAtiva(acesso().get('deleg', {}).get('compras', null)));
     }
     match /compras/{id} {
       allow read: if podeCompras();
@@ -169,7 +173,7 @@ service cloud.firestore {
     function podeCaixa() {
       return request.auth != null
         && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
-        && acesso().caixa == true;
+        && (acesso().caixa == true || delegAtiva(acesso().get('deleg', {}).get('caixa', null)));
     }
     match /caixaNotas/{id} {
       allow read: if podeCaixa();

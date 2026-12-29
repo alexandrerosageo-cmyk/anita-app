@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.72.3';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.72.3';
-import * as A from './analise.js?v=2.72.3';
-import * as V from './convenio.js?v=2.72.3';
-import * as K from './cct.js?v=2.72.3';
-import * as P from './ponto.js?v=2.72.3';
-import * as E from './escala.js?v=2.72.3';
-import * as CT from './contas.js?v=2.72.3';
-const PDFM = () => import('./pdfmini.js?v=2.72.3');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.72.3';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.72.3';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.72.3';
+import * as C from './calc.js?v=2.73.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.73.0';
+import * as A from './analise.js?v=2.73.0';
+import * as V from './convenio.js?v=2.73.0';
+import * as K from './cct.js?v=2.73.0';
+import * as P from './ponto.js?v=2.73.0';
+import * as E from './escala.js?v=2.73.0';
+import * as CT from './contas.js?v=2.73.0';
+const PDFM = () => import('./pdfmini.js?v=2.73.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.73.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.73.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.73.0';
 
-const VERSAO = '2.72.3';
+const VERSAO = '2.73.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1287,6 +1287,10 @@ service cloud.firestore {
     function acesso() {
       return get(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid)).data;
     }
+    // função do colega de férias passada para quem cobre, só durante as férias
+    function delegAtiva(d) {
+      return d != null && request.time >= d.de && request.time <= d.ate;
+    }
     // funcionário com acesso liberado, só para os próprios dados
     function funcionario(fid) {
       return request.auth != null
@@ -1339,7 +1343,7 @@ service cloud.firestore {
     function podeNF() {
       return request.auth != null
         && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
-        && acesso().nf == true;
+        && (acesso().nf == true || delegAtiva(acesso().get('deleg', {}).get('nf', null)));
     }
     function perfilNF() {
       return request.auth != null && request.auth.token.email != null
@@ -1427,7 +1431,7 @@ service cloud.firestore {
     function podeCompras() {
       return request.auth != null
         && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
-        && acesso().compras == true;
+        && (acesso().compras == true || delegAtiva(acesso().get('deleg', {}).get('compras', null)));
     }
     match /compras/{id} {
       allow read: if podeCompras();
@@ -1446,7 +1450,7 @@ service cloud.firestore {
     function podeCaixa() {
       return request.auth != null
         && exists(/databases/$(database)/documents/equipeAcesso/$(request.auth.uid))
-        && acesso().caixa == true;
+        && (acesso().caixa == true || delegAtiva(acesso().get('deleg', {}).get('caixa', null)));
     }
     match /caixaNotas/{id} {
       allow read: if podeCaixa();
@@ -1716,6 +1720,30 @@ async function syncAvisosFerias() {
   }
   for (const a of atuais) if (!vistos.has(a.id) && !a.cancelado && a.fim >= hoje) await S.store.set('avisosFerias', a.id, { ...a, cancelado: true, encaminhado: false, encaminhadoEm: null, encaminhadoPor: null, atualizado: new Date().toISOString() }).catch(() => {});
 }
+// passa as funções do app (notas, compras, caixa) de quem sai de férias para quem cobre, só no período das férias
+async function syncDelegacoes() {
+  if (S.leitura || S.fin || !S.store || !S.store.list) return;
+  let acessos = []; try { acessos = await S.store.list('equipeAcesso'); } catch (e) { return; }
+  const porFunc = Object.fromEntries(acessos.map((a) => [a.funcId, a])), ctx = ctxEscala(), hoje = hojeISO(), novo = {};
+  for (const f of S.funcs) for (const v of f.ferias || []) {
+    if (!v.ini || !v.fim || v.fim < hoje || v.forma === 'nenhuma') continue;
+    const dono = porFunc[f.id]; if (!dono) continue;
+    const cobre = v.cobre || E.parceiroDe(E.pessoaDe(f), ctx); if (!cobre || !porFunc[cobre]) continue;
+    for (const k of ['nf', 'compras', 'caixa']) {
+      if (!dono[k] || porFunc[cobre][k]) continue;
+      const atual = (novo[cobre] = novo[cobre] || {})[k];
+      if (!atual || v.ini < atual.ini) novo[cobre][k] = { ini: v.ini, de: new Date(v.ini + 'T00:00:00'), ate: new Date(v.fim + 'T23:59:59'), deQuem: f.id, nome: f.nome };
+    }
+  }
+  for (const a of acessos) {
+    const quer = novo[a.funcId] || {}, tem = a.deleg || {};
+    const igual = ['nf', 'compras', 'caixa'].every((k) => (!quer[k] && !tem[k]) || (quer[k] && tem[k] && quer[k].deQuem === tem[k].deQuem && msData(quer[k].de) === msData(tem[k].de) && msData(quer[k].ate) === msData(tem[k].ate)));
+    if (igual) continue;
+    const { id, ...resto } = a, deleg = {};
+    for (const [k, d] of Object.entries(quer)) deleg[k] = { de: d.de, ate: d.ate, deQuem: d.deQuem, nome: d.nome };
+    try { await S.store.set('equipeAcesso', id, { ...resto, deleg }); } catch (e) { /* segue */ }
+  }
+}
 function textoAvisoFerias(a) {
   return `Férias - Anita Parking\nFuncionário: ${a.nome}\nPeríodo: ${dataBR(a.ini)} a ${dataBR(a.fim)} (${a.dias} dias)${a.obs ? `\nObs.: ${a.obs}` : ''}${a.cancelado ? '\nATENÇÃO: estas férias foram CANCELADAS.' : a.alterado ? '\n(período alterado)' : ''}`;
 }
@@ -1732,10 +1760,10 @@ function blocoAvisosFerias(avisos) {
 }
 let timerPortal = null;
 // ao abrir o app geral, o administrador atualiza o app dos funcionários (serviços, escala, comunicados…)
-function atualizarPortaisAoAbrir() { if (!S.leitura && !S.fin) setTimeout(() => { publicarPortais(true).catch(() => {}); syncAvisosFerias().catch(() => {}); }, 4000); }
+function atualizarPortaisAoAbrir() { if (!S.leitura && !S.fin) setTimeout(() => { publicarPortais(true).catch(() => {}); syncAvisosFerias().catch(() => {}); syncDelegacoes().catch(() => {}); }, 4000); }
 let timerAvFer = null;
 function agendarPortal() {
-  clearTimeout(timerAvFer); timerAvFer = setTimeout(() => syncAvisosFerias().catch(() => {}), 3000);
+  clearTimeout(timerAvFer); timerAvFer = setTimeout(() => { syncAvisosFerias().catch(() => {}); syncDelegacoes().catch(() => {}); }, 3000);
   if (!S.acessos || !S.acessos.length) return; clearTimeout(timerPortal); timerPortal = setTimeout(() => publicarPortais(true).catch(() => {}), 4000);
 }
 
@@ -1765,7 +1793,7 @@ async function telaVerComo(arg) {
     const fid = resto.length ? id : tipo, f = S.funcs.find((x) => x.id === fid); if (!f) { sairVerComo(); return; }
     let ac = null; try { ac = (await sv.store.list('equipeAcesso')).find((x) => x.funcId === fid) || null; } catch (e) { /* sem acessos */ }
     S.verComo = { tipo: 'f', id: fid };
-    S.perfil = { ...(ac || {}), funcId: fid, nome: (ac && ac.nome) || f.nome };
+    S.perfil = perfilEfetivo({ ...(ac || {}), funcId: fid, nome: (ac && ac.nome) || f.nome });
     try { await telaFuncionario(); } catch (e) { $app.innerHTML = `<p class="erro">${esc(e.message)}</p>`; }
     barraVerComo(`${f.nome}${ac ? '' : ' (ainda sem acesso criado)'}`); return;
   }
@@ -1967,7 +1995,17 @@ async function telaPontoEquipe(mk) {
 }
 
 // ----- app do funcionário -----
+// funções passadas por férias (acesso.deleg = { compras|nf|caixa: { de, ate, deQuem, nome } }) valem só no período
+const msData = (x) => (x instanceof Date ? x.getTime() : typeof x === 'string' ? new Date(x).getTime() : msDe(x));
+const delegAtiva = (d) => { if (!d) return false; const t = Date.now(); return t >= msData(d.de) && t <= msData(d.ate); };
+function perfilEfetivo(p) {
+  if (!p || !p.deleg) return p;
+  const e = { ...p, delegadas: [] };
+  for (const k of ['nf', 'compras', 'caixa']) { const d = p.deleg[k]; if (!p[k] && delegAtiva(d)) { e[k] = true; e.delegadas.push({ k, ...d }); } }
+  return e;
+}
 async function iniciarFuncionario(perfil) {
+  perfil = perfilEfetivo(perfil);
   S.modoFunc = true; S.perfil = perfil;
   document.title = 'Meu ponto · Anita';
   await telaFuncionario();
@@ -2122,6 +2160,7 @@ async function telaFuncionario(msg) {
     ${pf.nf ? blocoNFFunc(nfs, portal) : ''}
     ${pf.compras ? blocoComprasFunc(compras, portal) : ''}
     <section class="card">${comissao}</section>
+    ${(pf.delegadas || []).length ? `<section class="card alerta-card">🏖 Enquanto ${esc((pf.delegadas[0].nome || '').split(' ')[0])} está de férias (até ${new Date(msData(pf.delegadas[0].ate)).toLocaleDateString('pt-BR').slice(0, 5)}), você também cuida de: <b>${pf.delegadas.map((d) => ({ nf: 'notas fiscais', compras: 'lista de compras', caixa: 'livro do caixa' }[d.k])).join(', ')}</b>.</section>` : ''}
     ${blocoAmanha || blocoEscala ? `<section class="card"><h3>Minha escala</h3>${blocoAmanha}${blocoEscala}</section>` : ''}
     ${calFuncHTML(es, pf)}
     ${blocoComs}
