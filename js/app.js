@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.75.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.0';
-import * as A from './analise.js?v=2.75.0';
-import * as V from './convenio.js?v=2.75.0';
-import * as K from './cct.js?v=2.75.0';
-import * as P from './ponto.js?v=2.75.0';
-import * as E from './escala.js?v=2.75.0';
-import * as CT from './contas.js?v=2.75.0';
-const PDFM = () => import('./pdfmini.js?v=2.75.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.0';
+import * as C from './calc.js?v=2.75.1';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.1';
+import * as A from './analise.js?v=2.75.1';
+import * as V from './convenio.js?v=2.75.1';
+import * as K from './cct.js?v=2.75.1';
+import * as P from './ponto.js?v=2.75.1';
+import * as E from './escala.js?v=2.75.1';
+import * as CT from './contas.js?v=2.75.1';
+const PDFM = () => import('./pdfmini.js?v=2.75.1');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.1';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.1';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.1';
 
-const VERSAO = '2.75.0';
+const VERSAO = '2.75.1';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -2124,8 +2124,9 @@ function ligarCalFunc(es) {
     const iso = b.dataset.cf, x = c.dias[iso] || { t: 'd' }, nd = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'][new Date(iso + 'T12:00').getDay()];
     document.querySelectorAll('.calf .cal-d.sel').forEach((e) => e.classList.remove('sel')); b.classList.add('sel');
     if (!det) return;
-    if (x.t !== 'a') { det.innerHTML = `<b>${nd} ${dataBR(iso)}</b>: ${x.t === 'f' ? 'não abrimos' : 'fechado'}`; return; }
+    if (x.t !== 'a') { det.innerHTML = `<b>${nd} ${dataBR(iso)}</b>: ${x.t === 'f' ? 'não abrimos' : 'fechado'}`; setTimeout(() => det.scrollIntoView({ behavior: 'smooth', block: 'center' }), 30); return; }
     const eu = x.eu && typeof x.eu === 'object' ? `você trabalha <b>${x.eu.e}–${x.eu.s}</b>${x.eu.ft ? ' (na sua folga, porque alguém está de férias: as horas desse dia vão para o banco de horas)' : ''}` : x.eu === 'ferias' ? 'você está de <b>férias</b> 🏖' : 'sua <b>folga</b>';
+    setTimeout(() => det.scrollIntoView({ behavior: 'smooth', block: 'center' }), 30);
     det.innerHTML = `<b>${nd} ${dataBR(iso)}</b>${x.esp ? ' · horário de sábado / feriado' : ''}: ${eu}.<br>${(x.o || []).length ? `Trabalham também: ${x.o.map(esc).join(', ')}.` : 'Nenhum colega escalado.'}${(x.fe || []).length ? ` De férias: ${x.fe.map(esc).join(', ')}.` : ''}`;
   });
 }

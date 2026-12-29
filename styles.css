@@ -572,3 +572,5 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .verif { padding: .5rem .6rem; border-left: 4px solid #ccc; margin: .4rem 0; background: #fafafa; border-radius: 4px; }
 .verif.alto { border-color: #d33; } .verif.medio { border-color: #f2b632; }
 .verif small { display: block; color: #555; }
+#calFDet { background: #fff1e0; border-left: 5px solid #f28c28; border-radius: 6px; padding: .55rem .75rem; margin: .5rem 0; font-size: .9rem; color: #3a2a12; }
+#calFDet b { color: #b45309; }
