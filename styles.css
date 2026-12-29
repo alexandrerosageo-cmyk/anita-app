@@ -568,3 +568,7 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .vercomo-barra { position: sticky; top: 0; z-index: 99; background: #f2b632; color: #0a2540; padding: .45rem .8rem; font-size: .9rem; display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
 .ver-como select { max-width: 16rem; }
 .cal-p.meu-chip { background: #0a2540; color: #fff; }
+
+.verif { padding: .5rem .6rem; border-left: 4px solid #ccc; margin: .4rem 0; background: #fafafa; border-radius: 4px; }
+.verif.alto { border-color: #d33; } .verif.medio { border-color: #f2b632; }
+.verif small { display: block; color: #555; }

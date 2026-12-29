@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.74.2';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.74.2';
-import * as A from './analise.js?v=2.74.2';
-import * as V from './convenio.js?v=2.74.2';
-import * as K from './cct.js?v=2.74.2';
-import * as P from './ponto.js?v=2.74.2';
-import * as E from './escala.js?v=2.74.2';
-import * as CT from './contas.js?v=2.74.2';
-const PDFM = () => import('./pdfmini.js?v=2.74.2');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.74.2';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.74.2';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.74.2';
+import * as C from './calc.js?v=2.75.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.0';
+import * as A from './analise.js?v=2.75.0';
+import * as V from './convenio.js?v=2.75.0';
+import * as K from './cct.js?v=2.75.0';
+import * as P from './ponto.js?v=2.75.0';
+import * as E from './escala.js?v=2.75.0';
+import * as CT from './contas.js?v=2.75.0';
+const PDFM = () => import('./pdfmini.js?v=2.75.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.0';
 
-const VERSAO = '2.74.2';
+const VERSAO = '2.75.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -465,6 +465,7 @@ async function rotear() {
     else if (rota === 'caixa') await telaCaixaAdmin(a);
     else if (rota === 'ponto') await telaPontoEquipe(a || mkDe(hojeISO()));
     else if (rota === 'banco') await telaBanco(a || mkDe(hojeISO()));
+    else if (rota === 'verificar') await telaVerificar(a || somaMes(mkDe(hojeISO()), -1));
     else if (rota === 'vercomo') await telaVerComo(a);
     else if (rota === 'calendario') await telaCalendario(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
     else if (rota === 'escala') await telaEscala(a || (mkDe(hojeISO()) < '2027-01' ? '2027-01' : mkDe(hojeISO())));
@@ -491,7 +492,7 @@ function moldura(corpo, titulo) {
   <main>${S.alertaRegras && !S.socio && !S.fin ? '<a class="alerta-regras" href="#/ajustes">⚠️ As regras de segurança do Firebase não estão publicadas: funcionários conseguem ver dados de administrador. Toque para ver como resolver.</a>' : ''}${corpo}</main>
   ${navHTML(nav, r)}`;
 }
-const navHTML = (nav, r) => `<nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'calendario' || r === 'banco' || r === 'ferias' || r === 'comunicados') && k === 'equipe') || ((r === 'contas' || r === 'extrato') && k === 'despesas') || ((r === 'pendentes' || r === 'emitidas') && k === 'nfs') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
+const navHTML = (nav, r) => `<nav class="nav">${nav.map(([k, i, t]) => `<a href="#/${k}" class="${r === k || ((r === 'demo' || r === 'cct' || r === 'ponto' || r === 'escala' || r === 'calendario' || r === 'banco' || r === 'verificar' || r === 'ferias' || r === 'comunicados') && k === 'equipe') || ((r === 'contas' || r === 'extrato') && k === 'despesas') || ((r === 'pendentes' || r === 'emitidas') && k === 'nfs') ? 'ativo' : ''}"><span>${i}</span>${t}</a>`).join('')}</nav>`;
 
 // ---------- TELA: dia ----------
 async function telaDia(iso) {
@@ -820,6 +821,7 @@ async function telaMes(mk) {
   <div class="navdata">
     <a class="btn ic" href="#/mes/${somaMes(mk, -1)}">‹</a><b class="titmes">${nomeMes(mk)}</b><a class="btn ic" href="#/mes/${somaMes(mk, 1)}">›</a>
   </div>
+  <p><a class="btn link" href="#/verificar/${mk}">🔎 Pente fino do mês (procurar duplicados)</a></p>
   <div class="kpis seis">
     <div class="kpi"><small>Receita</small><b>${brl(ap.tot.receita)}</b></div>
     <div class="kpi destaque-contador clic" data-act="toggleContador"><small>Ao contador</small><b>${brl(C.aoContador(ap))}</b>${S.contadorAberto ? `<small>Receita ${brl(ap.tot.receita)} − dinheiro ${brl(C.dinheiroMes(ap))}</small>` : ''}</div>
@@ -1837,6 +1839,86 @@ async function preencherVerComo() {
     + grupo('Funcionários', S.funcs.filter((f) => f.ativo !== false).map((f) => `<option value="f:${esc(f.id)}">${esc(f.nome)}</option>`))
     + grupo('Notas fiscais / administrativo', nfs.map((p) => `<option value="nf:${esc(p.email || p.id)}">${esc(p.nome || p.email || p.id)}${p.financeiro ? ' (com financeiro)' : ''}</option>`))
     + grupo('Sócios', socios.map((x) => `<option value="s:${esc(x.email || x.id)}">${esc(x.nome || x.email || x.id)}</option>`));
+}
+// ----- pente fino do mês: registros duplicados ou contados duas vezes (#/verificar/AAAA-MM) -----
+const normV = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+async function telaVerificar(mk) {
+  $app.innerHTML = moldura('<p class="mini">Conferindo o mês…</p>', 'Pente fino');
+  const M = await mes(mk), ap = C.apuraMes(mk, M, S.cfg, S.funcs), r = C.resultadoMes(ap, M, S.cfg, S.funcs);
+  const achados = []; // { grav: 'alto'|'medio'|'info', tit, det, link, acao }
+  const lk = (iso) => `#/hoje/${iso}`;
+  // 1) despesas lançadas iguais (mesma descrição e valor)
+  const desp = (M.despesas || []).map((d, i) => ({ ...d, i, v: C.valorDesp(d) }));
+  const grupos = {}; for (const d of desp) { const k = `${normV(d.desc)}|${d.v}`; (grupos[k] = grupos[k] || []).push(d); }
+  for (const g of Object.values(grupos)) if (g.length > 1) achados.push({ grav: g.some((d) => d.fixa) && g.filter((d) => d.fixa).length > 1 ? 'alto' : 'medio', tit: `Despesa repetida ${g.length}×: ${g[0].desc} · ${brl(g[0].v)}`, det: g.map((d) => `${dataBR(d.data || `${mk}-01`)}${d.fixa ? ' (fixa)' : ''}${d.origem ? ` (${d.origem})` : ''}${d.forn ? ` · ${d.forn}` : ''}`).join(' · '), link: `#/despesas/${mk}`, acao: S.leitura ? '' : `<button class="btn link mini perigo" data-act="verifDelDesp" data-mk="${mk}" data-id="${esc(g[g.length - 1].id || '')}" data-i="${g[g.length - 1].i}">excluir a última cópia</button>` });
+  // 2) fixas lançadas duas vezes
+  const fixas = desp.filter((d) => d.fixa), fx = {}; for (const d of fixas) { const k = normV(d.desc); (fx[k] = fx[k] || []).push(d); }
+  for (const g of Object.values(fx)) if (g.length > 1 && new Set(g.map((d) => d.v)).size > 1) achados.push({ grav: 'medio', tit: `Despesa fixa lançada ${g.length}× com valores diferentes: ${g[0].desc}`, det: g.map((d) => brl(d.v)).join(' · '), link: `#/despesas/${mk}` });
+  // 3) despesa lançada à mão que o app já calcula sozinho (salários, VT, prêmios, impostos)
+  if (!r.legado) {
+    const autos = [['salario|salarios|folha', 'Salários'], ['\\bvt\\b|vale transporte', 'VT'], ['premio|premios|premiacao|comissao', 'Prêmios'], ['imposto|das\\b|simples', 'Impostos']];
+    for (const d of desp) for (const [re, nome] of autos) if (new RegExp(re).test(normV(d.desc)) && r.auto.some((a) => a.desc.startsWith(nome)) && !(nome === 'Impostos' && d.cat === 'impostos' && mk >= '2026-12')) achados.push({ grav: 'alto', tit: `Pode estar contada duas vezes: "${d.desc}" (${brl(d.v)})`, det: `O app já soma "${nome}" automaticamente nas despesas do mês. Se esta despesa é a mesma coisa, ela está entrando em dobro.`, link: `#/despesas/${mk}` });
+  }
+  // 4) despesas da planilha (legado) iguais a despesas lançadas
+  for (const l of M.despesasLegado || []) { const m = desp.find((d) => normV(d.desc) === normV(l.desc) && Math.abs(d.v - (Number(l.valor) || 0)) < 0.01); if (m) achados.push({ grav: 'alto', tit: `Despesa da planilha também lançada no app: ${l.desc} · ${brl(l.valor)}`, det: 'Aparece nas duas listas e soma duas vezes.', link: `#/despesas/${mk}` }); }
+  // 5) dias com totais da planilha e lavagens lançadas carro a carro (somam as duas)
+  for (const [dd, dia] of Object.entries(M.dias || {})) {
+    const iso = `${mk}-${dd}`, lav = Array.isArray(dia.lav) ? dia.lav : [];
+    if (lav.length && (Number(dia.pagas) || Number(dia.cort) || Number(dia.sulgas))) achados.push({ grav: 'alto', tit: `${dataBR(iso)}: totais da planilha e lavagens lançadas no mesmo dia`, det: `Planilha: ${Number(dia.pagas) || 0} pagas, ${Number(dia.cort) || 0} cortesias, ${Number(dia.sulgas) || 0} Sulgás · App: ${lav.length} lavagens. O app soma as duas coisas.`, link: lk(iso) });
+    // 6) Sulgás: mesma placa duas vezes no dia
+    const pl = {}; for (const l of lav) if (l.t === 'sulgas' && l.placa) { const k = normV(l.placa); pl[k] = (pl[k] || 0) + 1; }
+    for (const [p, n] of Object.entries(pl)) if (n > 1) achados.push({ grav: 'alto', tit: `${dataBR(iso)}: Sulgás placa ${p.toUpperCase()} lançada ${n}×`, det: 'Mesmo carro duas vezes no mesmo dia.', link: lk(iso) });
+    // 7) lançamentos idênticos em sequência no mesmo dia (possível toque duplo)
+    let seq = 0; for (let i = 1; i < lav.length; i++) { const a = lav[i - 1], b = lav[i]; if (a.t === b.t && a.v === b.v && (a.desc || '') === (b.desc || '') && (a.cliente || '') === (b.cliente || '') && (a.placa || '') === (b.placa || '') && a.t !== 'sulgas' && (a.cliente || a.placa)) seq++; }
+    if (seq) achados.push({ grav: 'medio', tit: `${dataBR(iso)}: ${seq} lançamento(s) igual(is) ao anterior, com o mesmo cliente`, det: 'Pode ser toque duplo no botão. Confira no dia.', link: lk(iso) });
+    // 8) estacionamento/receita lançada duas vezes no dia
+    const pg = dia.pg || {}; if (Array.isArray(dia.outros)) { const o = {}; for (const x of dia.outros) { const k = `${normV(x.nome || x.desc)}|${x.valor}`; o[k] = (o[k] || 0) + 1; } for (const [k, n] of Object.entries(o)) if (n > 1) achados.push({ grav: 'medio', tit: `${dataBR(iso)}: recebimento repetido ${n}× (${k.split('|')[0]} · ${brl(Number(k.split('|')[1]) || 0)})`, det: '', link: lk(iso) }); }
+  }
+  // 9) Sulgás: mesmo ticket em dias diferentes
+  const tk = {}; for (const [dd, dia] of Object.entries(M.dias || {})) for (const l of (Array.isArray(dia.lav) ? dia.lav : [])) if (l.t === 'sulgas' && l.ticket) { const k = String(l.ticket).replace(/\.0+$/, ''); (tk[k] = tk[k] || []).push(`${dd}/${mk.slice(5)}`); }
+  for (const [t, ds] of Object.entries(tk)) if (ds.length > 1) achados.push({ grav: 'alto', tit: `Sulgás: ticket ${t} lançado ${ds.length}×`, det: ds.join(' · '), link: `#/sulgas` });
+  // 10) extras da folha repetidos
+  for (const f of S.funcs) { const fo = (M.folha || {})[f.id] || {}; for (const k of ['extras', 'descontos']) { const g = {}; for (const e of fo[k] || []) { const kk = `${normV(e.desc)}|${e.valor}`; g[kk] = (g[kk] || 0) + 1; } for (const [kk, n] of Object.entries(g)) if (n > 1) achados.push({ grav: 'medio', tit: `${f.nome.split(' ')[0]}: ${k === 'extras' ? 'extra' : 'desconto'} repetido ${n}× na folha (${kk.split('|')[0]} · ${brl(Number(kk.split('|')[1]) || 0)})`, det: '', link: `#/equipe/${mk}` }); } }
+  // 11) ponto: mesma marcação duas vezes no dia
+  try {
+    const ult = `${mk}-${C.pad(C.diasNoMes(mk))}`;
+    for (const f of S.funcs.filter((x) => x.ativo !== false)) {
+      const marcas = await S.store.listPonto(f.id, `${mk}-01`, ult).catch(() => []), c = {};
+      for (const m of marcas) { const k = `${P.diaDe ? P.diaDe(m.ts) : ''}|${m.tipo}`; c[k] = (c[k] || 0) + 1; }
+      for (const [k, n] of Object.entries(c)) if (n > 1) achados.push({ grav: 'medio', tit: `${f.nome.split(' ')[0]}: "${k.split('|')[1]}" marcada ${n}× em ${k.split('|')[0] ? dataBR(k.split('|')[0]) : 'um dia'}`, det: 'Marcação de ponto repetida (conta só uma vez no cálculo, mas confira).', link: `#/ponto/${mk}` });
+    }
+  } catch (e) { /* sem ponto */ }
+  // 13) contas a pagar já lançadas nas despesas + a mesma despesa lançada à mão
+  for (const d of desp.filter((x) => x.contaId)) {
+    const par = desp.find((x) => x !== d && !x.contaId && (x.cat || '') === (d.cat || '') && (Math.abs(x.v - d.v) < 0.5 || (normV(x.forn || x.desc) && normV(x.forn || x.desc) === normV(d.forn || d.desc))));
+    if (par) achados.push({ grav: 'alto', tit: `Conta paga e despesa parecida no mesmo mês: ${d.forn || d.desc} · ${brl(d.v)}`, det: `Veio de "Contas a pagar" e já existe "${par.desc || par.forn}" (${brl(par.v)}) lançada à mão na mesma categoria. Se for a mesma conta, está somando duas vezes.`, link: `#/despesas/${mk}`, acao: S.leitura ? '' : `<button class="btn link mini perigo" data-act="verifDelDesp" data-mk="${mk}" data-id="${esc(par.id || '')}" data-i="${par.i}">excluir a lançada à mão</button>` });
+  }
+  // 14) valores reais das planilhas do Drive (INSS/FGTS, tarifas) somando junto com a mesma despesa lançada à mão
+  const extrasReais = [['encargos', /inss|fgts|encargo|gps\b/], ['tarifas', /tarifa|taxa banc|cesta de servic/]];
+  for (const [rid, re] of extrasReais) {
+    const real = (r.reais || []).find((x) => x.rubrica === rid); if (!real) continue;
+    for (const d of desp.filter((x) => !x.contaId && re.test(normV(`${x.desc} ${x.forn || ''}`)))) achados.push({ grav: 'alto', tit: `Planilha do Drive (${real.desc}: ${brl(real.valor)}) e despesa lançada à mão: ${d.desc} · ${brl(d.v)}`, det: 'Os valores reais da planilha já entram nas despesas; a lançada à mão soma de novo.', link: `#/despesas/${mk}` });
+  }
+  // 15) valores reais em uso: o que deixou de somar (só informação, para conferir)
+  if ((r.trocadas || []).length) achados.push({ grav: 'info', tit: `${r.trocadas.length} lançamento(s) substituído(s) pelos valores reais das planilhas`, det: r.trocadas.map((t) => `${t.desc} ${brl(t.valor)}`).join(' · ') + ' (não somam; o valor real entra no lugar)', link: `#/despesas/${mk}` });
+  // 12) notas fiscais pedidas duas vezes
+  try {
+    const nfs = await S.store.consulta('nfs', [['criado', '>=', diasAtras(120)]]), g = {};
+    for (const n of nfs) { const k = `${normV(n.cliente)}|${normV(n.placa)}|${n.valor}|${n.data || ''}`; (g[k] = g[k] || []).push(n); }
+    for (const l of Object.values(g)) if (l.length > 1) achados.push({ grav: 'medio', tit: `Nota fiscal pedida ${l.length}×: ${l[0].cliente} · ${l[0].placa || ''} · ${brl(l[0].valor)}`, det: l.map((n) => `${(NF_ST[n.status] || ['', n.status])[1]}`).join(' · '), link: '#/nfs' });
+  } catch (e) { /* sem notas */ }
+  const ord = { alto: 0, medio: 1, info: 2 }; achados.sort((a, b) => ord[a.grav] - ord[b.grav]);
+  const corpo = `
+  <p><a href="#/mes/${mk}" class="btn link">‹ Mês</a></p>
+  <div class="navdata"><a class="btn ic" href="#/verificar/${somaMes(mk, -1)}">‹</a><b>Pente fino de ${nomeMes(mk)}</b><a class="btn ic" href="#/verificar/${somaMes(mk, 1)}">›</a></div>
+  <section class="card"><h3>${achados.length ? `⚠ ${achados.length} ponto(s) para conferir` : '✅ Nenhum registro duplicado encontrado'}</h3>
+    <p class="mini">Conferido: despesas repetidas, fixas lançadas duas vezes, despesas lançadas à mão que o app já calcula (salários, VT, prêmios, impostos), despesas da planilha repetidas no app, contas a pagar lançadas junto com a mesma despesa à mão, valores reais das planilhas do Drive somando com despesa à mão, dias com totais da planilha e lavagens lançadas juntos, Sulgás (placa no mesmo dia e ticket repetido), lançamentos iguais seguidos, recebimentos repetidos, extras/descontos repetidos na folha, marcações de ponto repetidas e notas fiscais pedidas duas vezes.</p>
+    ${achados.map((a) => `<div class="verif ${a.grav}"><b>${a.grav === 'alto' ? '🔴' : a.grav === 'medio' ? '🟡' : 'ℹ️'} ${esc(a.tit)}</b>${a.det ? `<small>${esc(a.det)}</small>` : ''}<span class="linha"><a class="btn link mini" href="${a.link}">abrir</a>${a.acao || ''}</span></div>`).join('')}
+  </section>
+  <section class="card mini"><h3>Resumo do mês</h3>
+    <p>Receita ${brl(ap.tot.receita)} · Despesas ${brl(r.total)} (${r.auto.length} automáticas, ${(M.despesas || []).length} lançadas${(M.despesasLegado || []).length ? `, ${(M.despesasLegado || []).length} da planilha` : ''}) · Resultado ${brl(r.resultado)} · ${ap.tot.contados} carros contados</p>
+  </section>`;
+  $app.innerHTML = moldura(corpo, 'Pente fino');
 }
 // ----- banco de horas de toda a equipe: #/banco/AAAA-MM -----
 async function telaBanco(mk) {
@@ -3614,6 +3696,7 @@ async function telaDespesas(mk) {
   const autoMes = !M.semAuto && mk > ULTIMO_MES_PLANILHA;
   const corpo = `${CT.abas('despesas')}
   <div class="navdata"><a class="btn ic" href="#/despesas/${somaMes(mk, -1)}">‹</a><b class="titmes">${nomeMes(mk)}</b><a class="btn ic" href="#/despesas/${somaMes(mk, 1)}">›</a></div>
+  <p><a class="btn link" href="#/verificar/${mk}">🔎 Pente fino do mês (procurar duplicados)</a></p>
   <div class="kpis"><div class="kpi"><small>Despesas lançadas</small><b>${brl(total)}</b></div><div class="kpi"><small>Lançamentos</small><b>${lista.length + res.reais.length}</b></div></div>
   ${editor || `<div class="linha"><button class="btn grande" data-act="novaDesp">+ Nova despesa</button></div>
     ${(S.cfg.despesasFixas || []).length && !fixasLancadas && mk > MES_PARCIAL_PLANILHA ? `<button class="btn link" data-act="lancarFixas">Lançar despesas fixas do mês (${S.cfg.despesasFixas.map((d) => esc(d.desc)).join(', ')})</button>` : ''}`}
@@ -4223,6 +4306,12 @@ $app.addEventListener('click', async (ev) => {
       const v = el.dataset.v === '1', por = (S.nfPerfil && (S.nfPerfil.nome || S.nfPerfil.email)) || '';
       try { await S.store.set('avisosFerias', a.id, { ...a, encaminhado: v, encaminhadoEm: v ? new Date().toISOString() : null, encaminhadoPor: v ? por : null }); toast(v ? 'Marcado como encaminhado' : 'Desfeito'); } catch (e) { toast('Não consegui salvar: ' + e.message, true); }
       telaNF(); break;
+    }
+    case 'verifDelDesp': {
+      const mk = el.dataset.mk, M = await mes(mk), lista = M.despesas || [];
+      let i = el.dataset.id ? lista.findIndex((d) => d.id === el.dataset.id) : -1; if (i < 0) i = Number(el.dataset.i);
+      const d = lista[i]; if (!d || !confirm(`Excluir esta cópia: ${d.desc} · ${brl(C.valorDesp(d))}?`)) break;
+      lista.splice(i, 1); salvarMes(mk); await gravarMes(mk).catch(() => {}); toast('Cópia excluída'); telaVerificar(mk); break;
     }
     case 'vtAuto': {
       const Mp = await mes(el.dataset.mk), fo = ((Mp.folha || {})[el.dataset.f]) || {};
