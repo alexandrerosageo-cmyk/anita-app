@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.75.4';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.4';
-import * as A from './analise.js?v=2.75.4';
-import * as V from './convenio.js?v=2.75.4';
-import * as K from './cct.js?v=2.75.4';
-import * as P from './ponto.js?v=2.75.4';
-import * as E from './escala.js?v=2.75.4';
-import * as CT from './contas.js?v=2.75.4';
-const PDFM = () => import('./pdfmini.js?v=2.75.4');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.4';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.4';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.4';
+import * as C from './calc.js?v=2.75.5';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.5';
+import * as A from './analise.js?v=2.75.5';
+import * as V from './convenio.js?v=2.75.5';
+import * as K from './cct.js?v=2.75.5';
+import * as P from './ponto.js?v=2.75.5';
+import * as E from './escala.js?v=2.75.5';
+import * as CT from './contas.js?v=2.75.5';
+const PDFM = () => import('./pdfmini.js?v=2.75.5');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.5';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.5';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.5';
 
-const VERSAO = '2.75.4';
+const VERSAO = '2.75.5';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -1522,6 +1522,12 @@ function valoresFunc(f, mk, M, ap, Mp) {
     restamDias: mk === mkDe(hojeISO()) ? diasUteisRestantes(hojeISO()) : 0,
   };
 }
+// o Firestore não aceita lista dentro de lista: converte a de dentro em objeto {0:…,1:…}
+function semArraysAninhados(v, dentroDeLista = false) {
+  if (Array.isArray(v)) { const l = v.map((x) => semArraysAninhados(x, true)); return dentroDeLista ? Object.fromEntries(l.map((x, i) => [i, x])) : l; }
+  if (v && typeof v === 'object' && !(v instanceof Date) && !(typeof v.toDate === 'function')) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, semArraysAninhados(x, false)]));
+  return v;
+}
 async function publicarPortais(silencioso) {
   if (!S.acessos) S.acessos = await S.store.list('equipeAcesso').catch(() => []);
   if (!S.acessos.length) return 0;
@@ -1552,7 +1558,7 @@ async function publicarPortais(silencioso) {
     doc.produtos = produtosCfg();
     doc.tolerancias = {}; for (let i = -1; i <= 45; i++) { const dia = E.addDias(hojeISO(), i), t = tolEspDe(fid, dia); if (t) doc.tolerancias[dia] = t; }
     doc.comunicados = coms.filter((c) => c.todos || (c.para || []).includes(fid)).map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao || '', criado: c.criado, publicadoEm: c.publicadoEm || c.criado, partes: c.partes, nomeArq: c.nomeArq }));
-    try { await S.store.set('portal', fid, doc); n++; } catch (e) { erros.push(`${f.nome.split(' ')[0]} (gravar): ${e.message}`); }
+    try { await S.store.set('portal', fid, semArraysAninhados(doc)); n++; } catch (e) { erros.push(`${f.nome.split(' ')[0]} (gravar): ${e.message}`); }
   }
   S.errosPortal = erros;
   if (erros.length) toast(`App dos funcionários: ${n} atualizado(s), mas houve erro em ${erros.length} parte(s): ${erros.slice(0, 2).join(' · ')}`, true);
@@ -1569,7 +1575,7 @@ function escalaParaFunc(f) {
   if (p) for (let iso = hoje; iso <= E.addDias(hoje, 62); iso = E.addDias(iso, 1)) if (E.folgaAposSabado(p, iso, ctx)) { if (E.diaDe(p, iso, ctx).t) out.folgasTrab.push(iso); else out.folgas.push(iso); }
   // calendário da equipe: em cada dia, o que ele faz (com horário) e só o primeiro nome dos colegas que trabalham ou estão de férias
   const mk0 = mkDe(hoje) < mkDe(ctx.desde) ? mkDe(ctx.desde) : mkDe(hoje); // antes da escala 5x2 não mostra
-  out.cal = { meses: [mk0, somaMes(mk0, 1)], dias: {}, legenda: ctx.pessoas.filter((p) => p.id !== f.id).map((p) => [String(p.nome || '').slice(0, 3), p.nome.split(' ')[0]]), eu: String(f.nome || '').split(' ')[0] };
+  out.cal = { meses: [mk0, somaMes(mk0, 1)], dias: {}, legenda: ctx.pessoas.filter((p) => p.id !== f.id).map((p) => ({ a: String(p.nome || '').slice(0, 3), n: String(p.nome || '').split(' ')[0] })), eu: String(f.nome || '').split(' ')[0] };
   for (const mk of out.cal.meses) {
     const [y, m] = mk.split('-').map(Number);
     for (let d = 1; d <= new Date(y, m, 0).getDate(); d++) {
@@ -2116,7 +2122,7 @@ function calFuncHTML(es, pf) {
     return `<h4>${nomeMes(m)}</h4><div class="cal-sem">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((x) => `<span>${x}</span>`).join('')}</div><div class="cal-grade">${cels}</div>`;
   };
   return `<section class="card calf"><details ${S.calFAberto ? 'open' : ''}><summary><h3 style="display:inline">📅 Calendário da equipe</h3></summary>
-    <p class="mini">Cada quadrado é um dia. <b>Azul</b> = você trabalha, com o horário em que entra e o seu nome em azul-escuro. <b>Cinza claro</b> = sua folga (ou "fechado", quando o estacionamento não abre). As etiquetas cinza são os colegas que trabalham no dia${(c.legenda || []).length ? ` (${c.legenda.map(([a, n]) => `${esc(a)} = ${esc(n)}`).join(', ')})` : ''}. ★ = você trabalha na folga porque alguém está de férias. Toque num dia para ver seu horário completo.</p>
+    <p class="mini">Cada quadrado é um dia. <b>Azul</b> = você trabalha, com o horário em que entra e o seu nome em azul-escuro. <b>Cinza claro</b> = sua folga (ou "fechado", quando o estacionamento não abre). As etiquetas cinza são os colegas que trabalham no dia${(c.legenda || []).length ? ` (${c.legenda.map((x) => (Array.isArray(x) ? `${esc(x[0])} = ${esc(x[1])}` : `${esc(x.a)} = ${esc(x.n)}`)).join(', ')})` : ''}. ★ = você trabalha na folga porque alguém está de férias. Toque num dia para ver seu horário completo.</p>
     <div id="calFDet" class="cal-det mini"></div>
     ${c.meses.map(mesHTML).join('')}</details></section>`;
 }
