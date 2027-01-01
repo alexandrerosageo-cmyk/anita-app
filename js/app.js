@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.75.5';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.5';
-import * as A from './analise.js?v=2.75.5';
-import * as V from './convenio.js?v=2.75.5';
-import * as K from './cct.js?v=2.75.5';
-import * as P from './ponto.js?v=2.75.5';
-import * as E from './escala.js?v=2.75.5';
-import * as CT from './contas.js?v=2.75.5';
-const PDFM = () => import('./pdfmini.js?v=2.75.5');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.5';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.5';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.5';
+import * as C from './calc.js?v=2.75.6';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.6';
+import * as A from './analise.js?v=2.75.6';
+import * as V from './convenio.js?v=2.75.6';
+import * as K from './cct.js?v=2.75.6';
+import * as P from './ponto.js?v=2.75.6';
+import * as E from './escala.js?v=2.75.6';
+import * as CT from './contas.js?v=2.75.6';
+const PDFM = () => import('./pdfmini.js?v=2.75.6');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.6';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.6';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.6';
 
-const VERSAO = '2.75.5';
+const VERSAO = '2.75.6';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -845,11 +845,18 @@ async function telaMes(mk) {
     ${graficoMes(ap)}
   </section>
 
-  ${campos().filter((c) => c.detalhar).map((c) => {
+  ${campos().filter((c) => c.detalhar || c.k === 'sulg').map((c) => {
     const pags = ap.lista.flatMap((l) => detLista(l.dia || {}, c.k).map((m) => ({ ...m, iso: l.iso })));
     const total = ap.lista.reduce((a, l) => a + (Number(((l.dia || {}).pg || {})[c.k]) || 0), 0);
     if (!total && !pags.length) return '';
     const semDet = C.r2(total - pags.reduce((a, m) => a + (Number(m.valor) || 0), 0));
+    if (!pags.length) {
+      // sem detalhe por nome (ex.: pagamentos da Sulgás): lista os dias em que entrou dinheiro
+      const dias = ap.lista.filter((l) => Number(((l.dia || {}).pg || {})[c.k]) > 0);
+      return `<section class="card"><h3>${esc(c.k === 'sulg' ? 'Pagamentos da Sulgás' : c.nome)} <small>${brl(total)} no mês</small></h3>
+        <table class="tab"><tbody>${dias.map((l) => `<tr data-href="#/hoje/${l.iso}"><td>${c.k === 'sulg' ? 'Pagamento recebido' : 'Recebido'}${(l.dia.obs || '').trim() ? `<small>${esc(l.dia.obs)}</small>` : ''}</td><td>${dataBR(l.iso).slice(0, 5)}</td><td class="r">${brl(Number(l.dia.pg[c.k]))}</td></tr>`).join('')}</tbody></table>
+        ${c.k === 'sulg' ? '<p class="mini">Valores lançados no dia em "Sulgás (recebimento)". <a href="#/sulgas">Ver fechamentos da Sulgás</a></p>' : ''}</section>`;
+    }
     return `<section class="card"><h3>${esc(c.nome)} <small>${brl(total)} no mês</small></h3>
       ${pags.length ? `<table class="tab"><tbody>${pags.sort((a, b) => a.nome.localeCompare(b.nome) || a.iso.localeCompare(b.iso)).map((m) => `<tr data-href="#/hoje/${m.iso}"><td>${esc(m.nome)}${m.obs ? `<small>${esc(m.obs)}</small>` : ''}</td><td>${dataBR(m.iso).slice(0, 5)}</td><td class="r">${brl(m.valor)}</td></tr>`).join('')}</tbody></table>` : ''}
       ${semDet > 0.009 ? `<p class="mini">${brl(semDet)} lançados sem nome (dias importados ou sem detalhe).</p>` : ''}</section>`;
