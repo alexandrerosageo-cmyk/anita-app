@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.75.3';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.3';
-import * as A from './analise.js?v=2.75.3';
-import * as V from './convenio.js?v=2.75.3';
-import * as K from './cct.js?v=2.75.3';
-import * as P from './ponto.js?v=2.75.3';
-import * as E from './escala.js?v=2.75.3';
-import * as CT from './contas.js?v=2.75.3';
-const PDFM = () => import('./pdfmini.js?v=2.75.3');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.3';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.3';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.3';
+import * as C from './calc.js?v=2.75.4';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.4';
+import * as A from './analise.js?v=2.75.4';
+import * as V from './convenio.js?v=2.75.4';
+import * as K from './cct.js?v=2.75.4';
+import * as P from './ponto.js?v=2.75.4';
+import * as E from './escala.js?v=2.75.4';
+import * as CT from './contas.js?v=2.75.4';
+const PDFM = () => import('./pdfmini.js?v=2.75.4');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.4';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.4';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.4';
 
-const VERSAO = '2.75.3';
+const VERSAO = '2.75.4';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -2161,7 +2161,7 @@ function tabPagto(pg) {
     ${lin('<b>Total no PIX</b>', `<b>${brl(pg.total)}</b>`, 'tot')}
     ${pg.va && !pg.vaPix ? lin(`Vale-alimentação no cartão de benefício<small>${pg.vaDias} dias${pg.vaFerDias ? ` (${pg.vaFerDias} de férias)` : ''}</small>`, brl(pg.va)) : ''}
   </tbody></table>
-  <p class="mini">Pago por PIX no dia ${dataBR(pg.diaPg)}${pg.va && !pg.vaPix ? '; o vale-alimentação vai no cartão' : ''}. O salário de ${nM}${pg.gratifFora ? ' e as gratificações (caixa, insalubridade) vêm' : ' vem'} na folha de pagamento, à parte. Dúvidas: fale com o Alexandre.</p>`;
+  <p class="mini">Crédito por PIX até o primeiro dia útil do mês (${dataBR(C.primeiroDiaUtil(pg.diaPg))})${pg.va && !pg.vaPix ? '; o vale-alimentação vai no cartão' : ''}. O salário de ${nM}${pg.gratifFora ? ' e as gratificações (caixa, insalubridade) vêm' : ' vem'} na folha de pagamento, à parte. Dúvidas: fale com o Alexandre.</p>`;
 }
 async function telaFuncionario(msg) {
   const pf = S.perfil, hoje = hojeISO();
@@ -2250,8 +2250,8 @@ async function telaFuncionario(msg) {
     </section>
     ${blocoComsNovos}
     ${(() => {
-      const pg = pagamentos.find((x) => x.diaPg === hoje);
-      return pg ? `<section class="card pagto-func"><h3>💵 Seu pagamento de hoje, ${dataBR(pg.diaPg)}</h3><p class="total-func">${brl(pg.total)}</p>${tabPagto(pg)}</section>` : '';
+      const pg = pagamentos.find((x) => hoje >= x.diaPg && hoje <= C.primeiroDiaUtil(x.diaPg)); // em destaque do dia 1º até o 1º dia útil
+      return pg ? `<section class="card pagto-func"><h3>💵 Seu pagamento de ${nomeMes(pg.mk).split(' ')[0]} <small>crédito até ${dataBR(C.primeiroDiaUtil(pg.diaPg))}</small></h3><p class="total-func">${brl(pg.total)}</p>${tabPagto(pg)}</section>` : '';
     })()}
     ${pf.caixa ? blocoCaixaFunc(cxNotas) : ''}
     ${pf.nf ? blocoNFFunc(nfs, portal) : ''}
@@ -2261,7 +2261,7 @@ async function telaFuncionario(msg) {
     ${blocoAmanha || blocoEscala ? `<section class="card"><h3>Minha escala</h3>${blocoAmanha}${blocoEscala}</section>` : ''}
     ${calFuncHTML(es, pf)}
     ${blocoComs}
-    ${pagamentos.length ? `<section class="card hist-pg"><h3>🧾 Meus pagamentos</h3>${pagamentos.map((pg) => `<details><summary><span>${dataBR(pg.diaPg)}${pg.diaPg > hoje ? ' (a receber)' : ''} · Premiação de ${nomeMes(pg.mk).split(' ')[0]}</span><b>${brl(pg.total)}</b></summary>${tabPagto(pg)}</details>`).join('')}<p class="mini">Toque em uma linha para ver os detalhes.</p></section>` : ''}
+    ${pagamentos.length ? `<section class="card hist-pg"><h3>🧾 Meus pagamentos</h3>${pagamentos.map((pg) => `<details><summary><span>${dataBR(pg.diaPg)}${C.primeiroDiaUtil(pg.diaPg) >= hoje ? ` (crédito até ${dataBR(C.primeiroDiaUtil(pg.diaPg)).slice(0, 5)})` : ''} · Premiação de ${nomeMes(pg.mk).split(' ')[0]}</span><b>${brl(pg.total)}</b></summary>${tabPagto(pg)}</details>`).join('')}<p class="mini">Toque em uma linha para ver os detalhes.</p></section>` : ''}
     <details class="mini senha"><summary>Trocar minha senha</summary>
       <form id="fSenha" class="linha"><input type="password" name="senha" minlength="6" required autocomplete="new-password" placeholder="nova senha (6+)"><button class="btn">Trocar</button></form>
     </details>

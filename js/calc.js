@@ -1,5 +1,5 @@
-import * as E from './escala.js?v=2.75.3';
-import { aplicarReais } from './reais.js?v=2.75.3';
+import * as E from './escala.js?v=2.75.4';
+import { aplicarReais } from './reais.js?v=2.75.4';
 // Regras do Programa de Premiação da Lavagem (Regulamento, Cláusulas 1, 3 e 4)
 // e cálculos do mês. Funções puras: não acessam banco nem tela.
 
@@ -241,6 +241,13 @@ export function diasFeriasNoMes(f, mk, soUteis) {
 }
 export function diasUteis(mk) { let n = 0; for (let d = 1; d <= diasNoMes(mk); d++) { const w = diaSemana(`${mk}-${pad(d)}`); if (w >= 1 && w <= 5) n++; } return n; }
 // data de pagamento de prêmios/extras/descontos do mês mk (e do VT do mês seguinte)
+// primeiro dia útil a partir de uma data (pula sábado, domingo e feriados nacionais fixos)
+const FERIADOS_NAC = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
+export function primeiroDiaUtil(iso) {
+  let d = new Date(iso + 'T12:00');
+  for (let i = 0; i < 10; i++) { const s = d.toISOString().slice(0, 10), w = d.getDay(); if (w !== 0 && w !== 6 && !FERIADOS_NAC.includes(s.slice(5))) return s; d = new Date(d.getTime() + 864e5); }
+  return iso;
+}
 export function diaPagamento(mk) { let [y, m] = mk.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${pad(m)}-01`; }
 
 // lançamento fixo do cadastro: sobre o que incide e quanto dá no mês
