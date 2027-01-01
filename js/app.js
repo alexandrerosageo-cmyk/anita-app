@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.75.6';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.6';
-import * as A from './analise.js?v=2.75.6';
-import * as V from './convenio.js?v=2.75.6';
-import * as K from './cct.js?v=2.75.6';
-import * as P from './ponto.js?v=2.75.6';
-import * as E from './escala.js?v=2.75.6';
-import * as CT from './contas.js?v=2.75.6';
-const PDFM = () => import('./pdfmini.js?v=2.75.6');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.6';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.6';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.6';
+import * as C from './calc.js?v=2.76.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.76.0';
+import * as A from './analise.js?v=2.76.0';
+import * as V from './convenio.js?v=2.76.0';
+import * as K from './cct.js?v=2.76.0';
+import * as P from './ponto.js?v=2.76.0';
+import * as E from './escala.js?v=2.76.0';
+import * as CT from './contas.js?v=2.76.0';
+const PDFM = () => import('./pdfmini.js?v=2.76.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.76.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.76.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.76.0';
 
-const VERSAO = '2.75.6';
+const VERSAO = '2.76.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -4696,6 +4696,25 @@ async function redesenhar(fn) {
   if (sel) { const n = document.querySelector(sel); if (n) { n.focus(); if (n.select) n.select(); } }
 }
 
+// campos de valor aceitam conta: "=6378+1278,9" ou "6378+1278,9" vira 7656,90 ao sair do campo (ou Enter)
+function calcExpr(txt) {
+  let t = String(txt || '').trim().replace(/^=/, '').replace(/\s/g, '').replace(/R\$/gi, '');
+  if (!t || !/[0-9]/.test(t)) return null;
+  // número brasileiro: 1.278,90 → 1278.90 ; 1278,9 → 1278.9
+  t = t.replace(/\d[\d.]*(,\d+)?/g, (m) => (m.includes(',') ? m.replace(/\./g, '').replace(',', '.') : (/^\d{1,3}(\.\d{3})+$/.test(m) ? m.replace(/\./g, '') : m)));
+  t = t.replace(/x/gi, '*');
+  if (!/^[0-9.+\-*/()]+$/.test(t)) return null;
+  try { const v = Function(`"use strict";return (${t})`)(); return Number.isFinite(v) ? Math.round(v * 100) / 100 : null; } catch (e) { return null; }
+}
+document.addEventListener('change', (ev) => {
+  const el = ev.target;
+  if (!(el instanceof HTMLInputElement) || el.getAttribute('inputmode') !== 'decimal') return;
+  const v = el.value.trim();
+  if (!(v.startsWith('=') || /\d\s*[+*/x]\s*[\d(]/i.test(v) || /\d\s*-\s*\d/.test(v))) return;
+  const r = calcExpr(v); if (r == null) { toast('Não entendi a conta: use números e + − × ÷', true); return; }
+  el.value = fmtN(r);
+  el.dispatchEvent(new Event('input', { bubbles: true })); // atualiza quem acompanha a digitação
+}, true);
 $app.addEventListener('input', (ev) => {
   const el = ev.target;
   if (S.despEd && (el.dataset.ed || el.dataset.edi != null)) {

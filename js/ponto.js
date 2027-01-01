@@ -1,4 +1,4 @@
-import { turno as turnoEscala, diasDoCadastro } from './escala.js?v=2.75.6';
+import { turno as turnoEscala, diasDoCadastro } from './escala.js?v=2.76.0';
 // Ponto virtual: marcações, horas trabalhadas, distância até o local de trabalho
 export const TIPOS = [
   ['entrada', 'Entrada'],
