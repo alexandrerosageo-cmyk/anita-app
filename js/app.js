@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.75.2';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.2';
-import * as A from './analise.js?v=2.75.2';
-import * as V from './convenio.js?v=2.75.2';
-import * as K from './cct.js?v=2.75.2';
-import * as P from './ponto.js?v=2.75.2';
-import * as E from './escala.js?v=2.75.2';
-import * as CT from './contas.js?v=2.75.2';
-const PDFM = () => import('./pdfmini.js?v=2.75.2');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.2';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.2';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.2';
+import * as C from './calc.js?v=2.75.3';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.75.3';
+import * as A from './analise.js?v=2.75.3';
+import * as V from './convenio.js?v=2.75.3';
+import * as K from './cct.js?v=2.75.3';
+import * as P from './ponto.js?v=2.75.3';
+import * as E from './escala.js?v=2.75.3';
+import * as CT from './contas.js?v=2.75.3';
+const PDFM = () => import('./pdfmini.js?v=2.75.3');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.75.3';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.75.3';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.75.3';
 
-const VERSAO = '2.75.2';
+const VERSAO = '2.75.3';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -982,7 +982,7 @@ async function telaPagtoPdf(mk) {
   // guarda o que foi impresso para mostrar a cada funcionário no app do ponto
   if (!S.leitura) {
     M.pagamentoPdf = { gerado: new Date().toISOString(), diaPg, mkVt: mkProx, linhas: Object.fromEntries(linhas.map((l) => [l.f.id, { premio: l.r.premio, diario: l.diario, bonus: l.bonus, extras: l.extras, descontos: l.descontos, vt: l.vt.vtLiq, vtBruto: l.vt.vt, vtDesc: l.vt.vtDesc, vtDescFerias: l.vt.vtDescFerias || 0, vtDias: l.vt.vtDias, vtDia: l.vt.vtDia, va: l.vt.va, vaDias: l.vt.vaDias, vaFerDias: l.vt.vaFerDias || 0, temVa: !!l.vt.temVa, vaPix: !!l.vaPix, corte: l.corteTxt, diasTrab: l.diasTrab, gratifFora: gratifFora(M, mk), total: l.total }])) };
-    salvarMes(mk); gravarMes(mk).then(() => agendarPortal()).catch(() => {});
+    salvarMes(mk); gravarMes(mk).catch(() => {}).then(() => publicarPortais(true)).then((n) => { if (n && !(S.errosPortal || []).length) toast(`Demonstrativo publicado no app de ${n} funcionário${n === 1 ? '' : 's'}`); }).catch((e) => toast('Não consegui publicar no app dos funcionários: ' + e.message, true));
   }
   $app.innerHTML = `<div class="pdf-barra naoimprime"><a class="btn" href="#/equipe/${mk}">‹ Voltar</a><button class="btn grande-inline" data-act="enviarPdf" disabled>📲 Enviar PDF</button><button class="btn" data-act="imprimir">🖨️</button></div>
     <p class="mini centro naoimprime">"Enviar PDF" abre o WhatsApp (ou outro app) com o arquivo já anexado. 🖨️ imprime.</p>
@@ -1538,11 +1538,13 @@ async function publicarPortais(silencioso) {
   }
   const nfWhats = ((await S.store.list('perfisNF').catch(() => [])).find((p) => p.whats) || {}).whats || '';
   const coms = (await S.store.list('comunicados').catch(() => [])).filter((c) => c.publicado).sort((a, b) => (a.criado < b.criado ? 1 : -1));
-  let n = 0;
+  let n = 0; const erros = [];
+  // cada parte é protegida: se uma falhar (dado estranho), o resto (pagamentos, comunicados…) é publicado mesmo assim
+  const tenta = async (f, oque, fn, padrao) => { try { return await fn(); } catch (e) { erros.push(`${f.nome.split(' ')[0]} (${oque}): ${e.message}`); console.error(oque, e); return padrao; } };
   for (const fid of new Set(S.acessos.map((a) => a.funcId))) {
     const f = S.funcs.find((x) => x.id === fid); if (!f) continue;
-    const doc = { nome: f.nome, horario: horarioEfetivo(f, E.addDias(hojeISO(), -35), E.addDias(hojeISO(), 70)), escala: escalaParaFunc(f), atualizado: new Date().toISOString(), meses: {} };
-    for (const mk of meses) doc.meses[mk] = { ...valoresFunc(f, mk, dados[mk].M, dados[mk].ap, dados[mk].Mp), banco: await bancoAcumulado(f, mk) };
+    const doc = { nome: f.nome, horario: await tenta(f, 'horário', () => horarioEfetivo(f, E.addDias(hojeISO(), -35), E.addDias(hojeISO(), 70)), {}), escala: await tenta(f, 'escala', () => escalaParaFunc(f), null), atualizado: new Date().toISOString(), meses: {} };
+    for (const mk of meses) doc.meses[mk] = { ...(await tenta(f, `valores ${mk}`, () => valoresFunc(f, mk, dados[mk].M, dados[mk].ap, dados[mk].Mp), {})), banco: await tenta(f, `banco ${mk}`, () => bancoAcumulado(f, mk), null) };
     doc.pagamentos = pagos.filter((x) => x.pp.linhas && x.pp.linhas[fid]).map((x) => ({ mk: x.mk, diaPg: x.pp.diaPg, mkVt: x.pp.mkVt, gerado: x.pp.gerado, ...x.pp.linhas[fid] }));
     doc.telefone = f.telefone || '';
     doc.servicos = (S.cfg.precos || []).filter((p) => p.nome && Number(p.valor) > 0).map((p) => ({ nome: p.nome, valor: Number(p.valor) })).sort((a, b) => a.valor - b.valor);
@@ -1550,9 +1552,11 @@ async function publicarPortais(silencioso) {
     doc.produtos = produtosCfg();
     doc.tolerancias = {}; for (let i = -1; i <= 45; i++) { const dia = E.addDias(hojeISO(), i), t = tolEspDe(fid, dia); if (t) doc.tolerancias[dia] = t; }
     doc.comunicados = coms.filter((c) => c.todos || (c.para || []).includes(fid)).map((c) => ({ id: c.id, titulo: c.titulo, descricao: c.descricao || '', criado: c.criado, publicadoEm: c.publicadoEm || c.criado, partes: c.partes, nomeArq: c.nomeArq }));
-    await S.store.set('portal', fid, doc); n++;
+    try { await S.store.set('portal', fid, doc); n++; } catch (e) { erros.push(`${f.nome.split(' ')[0]} (gravar): ${e.message}`); }
   }
-  if (!silencioso) toast(`Valores atualizados no app de ${n} funcionário${n === 1 ? '' : 's'}`);
+  S.errosPortal = erros;
+  if (erros.length) toast(`App dos funcionários: ${n} atualizado(s), mas houve erro em ${erros.length} parte(s): ${erros.slice(0, 2).join(' · ')}`, true);
+  else if (!silencioso) toast(`Valores atualizados no app de ${n} funcionário${n === 1 ? '' : 's'}`);
   return n;
 }
 // sábados do mês atual e do próximo (quem trabalha) e as folgas da pessoa, para o app dela
