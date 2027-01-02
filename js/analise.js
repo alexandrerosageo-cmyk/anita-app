@@ -1,5 +1,5 @@
 // Análises por período (mês, trimestre, ano ou datas livres). Funções puras.
-import * as C from './calc.js?v=2.76.0';
+import * as C from './calc.js?v=2.77.0';
 
 export const DOW = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const AVULSOS = ['din', 'pix', 'deb', 'cred']; // recebimentos do balcão (sem mensalistas, convênios e faturas)

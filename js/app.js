@@ -1,17 +1,17 @@
-import * as C from './calc.js?v=2.76.0';
-import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.76.0';
-import * as A from './analise.js?v=2.76.0';
-import * as V from './convenio.js?v=2.76.0';
-import * as K from './cct.js?v=2.76.0';
-import * as P from './ponto.js?v=2.76.0';
-import * as E from './escala.js?v=2.76.0';
-import * as CT from './contas.js?v=2.76.0';
-const PDFM = () => import('./pdfmini.js?v=2.76.0');
-import { EMAIL_BACKUP } from './firebase-config.js?v=2.76.0';
-import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.76.0';
-import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.76.0';
+import * as C from './calc.js?v=2.77.0';
+import { montarPlanilha, nomeArquivoBackup } from './planilha.js?v=2.77.0';
+import * as A from './analise.js?v=2.77.0';
+import * as V from './convenio.js?v=2.77.0';
+import * as K from './cct.js?v=2.77.0';
+import * as P from './ponto.js?v=2.77.0';
+import * as E from './escala.js?v=2.77.0';
+import * as CT from './contas.js?v=2.77.0';
+const PDFM = () => import('./pdfmini.js?v=2.77.0');
+import { EMAIL_BACKUP } from './firebase-config.js?v=2.77.0';
+import { antesDeSair, avisar, esperarEntrada, noBaquiano } from './baquiano.js?v=2.77.0';
+import { criarStore, salvarConfigFirebase, interpretarConfig, lerConfigFirebase, usarFirebasePadrao } from './store.js?v=2.77.0';
 
-const VERSAO = '2.76.0';
+const VERSAO = '2.77.0';
 const $app = document.getElementById('app');
 const S = { nfArqs: {}, store: null, cfg: null, funcs: [], frota: [], meses: {}, tipoSel: 'paga', salvando: 0 };
 
@@ -892,11 +892,13 @@ async function telaMes(mk) {
 
   <section class="card">
     <h3>Despesas e resultado <a class="tag" href="#/despesas/${mk}">lançar / detalhar →</a></h3>
+    ${blocoGruposDesp(res, ap.tot.receita)}
+    <h4>Detalhe</h4>
     <table class="tab desp"><tbody>
-      <tr><td>Receitas</td><td class="r"><b>${brl(ap.tot.receita)}</b></td><td></td></tr>
-      ${res.auto.map((d) => `<tr><td>${esc(d.desc)} <span class="tag">auto</span></td><td class="r">${d.valor < 0 ? '+' + brl(-d.valor) : '−' + brl(d.valor)}</td><td></td></tr>`).join('')}
-      ${res.legadas.map((d) => `<tr><td>${esc(d.desc)}${d.obs ? `<small>${esc(d.obs)}</small>` : ''}</td><td class="r">−${brl(d.valor)}</td><td></td></tr>`).join('')}
-      ${porTipo(res.manuais).map((g) => `<tr data-href="#/despesas/${mk}"><td>${esc(g.nome)}<small>${g.n} lançamento${g.n > 1 ? 's' : ''}</small></td><td class="r">−${brl(g.valor)}</td><td></td></tr>`).join('')}
+      <tr><td>Receitas</td><td class="r"><b>${brl(ap.tot.receita)}</b></td><td class="r">100%</td></tr>
+      ${res.auto.map((d) => `<tr><td>${esc(d.desc)} <span class="tag">auto</span></td><td class="r">${d.valor < 0 ? '+' + brl(-d.valor) : '−' + brl(d.valor)}</td><td class="r pct">${pctRec(d.valor, ap.tot.receita)}</td></tr>`).join('')}
+      ${res.legadas.map((d) => `<tr><td>${esc(d.desc)}${d.obs ? `<small>${esc(d.obs)}</small>` : ''}</td><td class="r">−${brl(d.valor)}</td><td class="r pct">${pctRec(d.valor, ap.tot.receita)}</td></tr>`).join('')}
+      ${porTipo(res.manuais).map((g) => `<tr data-href="#/despesas/${mk}"><td>${esc(g.nome)}<small>${g.n} lançamento${g.n > 1 ? 's' : ''}</small></td><td class="r">−${brl(g.valor)}</td><td class="r pct">${pctRec(g.valor, ap.tot.receita)}</td></tr>`).join('')}
       <tr class="tot"><td>Resultado</td><td class="r"><b>${brl(res.resultado)}</b></td><td>${ap.tot.receita ? Math.round(res.resultado / ap.tot.receita * 100) + '%' : ''}</td></tr>
     </tbody></table>
     ${res.legadas.length ? '<p class="mini">Despesas sem tipo vieram da planilha.</p>' : ''}
@@ -3655,6 +3657,37 @@ async function telaAnalise(tipo, ref) {
 // ---------- TELA: despesas ----------
 const nomeCat = (id) => (S.cfg.categorias.find((c) => c.id === id) || {}).nome || (id ? '(tipo removido)' : 'Sem tipo');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// grupos de despesa para o painel do mês (% da receita e % das despesas)
+const GRUPOS_DESP = [
+  ['pessoal', 'Folha e pessoal', /salari|folha|\bvt\b|vale|premio|premia|extra|encargo|inss|fgts|ferias|13/, ['folha', 'vt', 'premios', 'encargos']],
+  ['impostos', 'Impostos', /imposto|simples|\bdas\b|tributo/, ['impostos']],
+  ['ocupacao', 'Aluguel, água e energia', /aluguel|iptu|agua|energia|luz|internet|telefone|condominio/, ['aluguel', 'luz']],
+  ['operacao', 'Operação (produtos e manutenção)', /produto|manutenc|conserto|material|lavagem/, ['produtos', 'manutencao']],
+  ['adm', 'Administrativo', /contador|contabil|software|sistema|tarifa|banc|divulga/, ['contador', 'software', 'divulgacao', 'tarifas']],
+  ['socios', 'Pró-labore / retiradas', /pro.?labore|retirada|\balex\b/, ['prolabore']],
+];
+const pctRec = (v, rec) => (rec ? `${(Math.abs(v) / rec * 100).toFixed(1).replace('.', ',')}%` : '');
+function grupoDe(d) {
+  const t = normV(`${d.desc || ''} ${d.cat ? nomeCat(d.cat) : ''}`);
+  for (const [id, , re, cats] of GRUPOS_DESP) if ((d.cat && cats.includes(d.cat)) || (!d.cat && re.test(t))) return id;
+  if (d.cat) for (const [id, , re] of GRUPOS_DESP) if (re.test(t)) return id;
+  return 'outros';
+}
+function blocoGruposDesp(res, receita) {
+  const g = {};
+  const soma = (d, v) => { const k = grupoDe(d); g[k] = C.r2((g[k] || 0) + v); };
+  for (const d of res.auto) soma(d, Number(d.valor) || 0);
+  for (const d of res.legadas) soma(d, Number(d.valor) || 0);
+  for (const d of res.manuais) soma(d, C.valorDesp(d));
+  const total = Object.values(g).reduce((a, v) => a + v, 0);
+  const nomes = Object.fromEntries([...GRUPOS_DESP.map(([id, n]) => [id, n]), ['outros', 'Outros']]);
+  const linhas = Object.entries(g).filter(([, v]) => Math.abs(v) > 0.009).sort((a, b) => b[1] - a[1]);
+  return `<h4>Por grupo</h4><table class="tab desp grupos-desp"><thead><tr><th>Grupo</th><th class="r">Valor</th><th class="r">% receita</th><th class="r">% despesas</th></tr></thead><tbody>
+    ${linhas.map(([k, v]) => `<tr><td>${nomes[k]}<div class="barra-g"><span style="width:${total ? Math.max(2, Math.round(v / total * 100)) : 0}%"></span></div></td><td class="r">−${brl(v)}</td><td class="r"><b>${pctRec(v, receita)}</b></td><td class="r">${total ? `${(v / total * 100).toFixed(1).replace('.', ',')}%` : ''}</td></tr>`).join('')}
+    <tr class="tot"><td>Total de despesas</td><td class="r">−${brl(total)}</td><td class="r"><b>${pctRec(total, receita)}</b></td><td class="r">100%</td></tr>
+    <tr class="tot"><td>Resultado</td><td class="r"><b>${brl(res.resultado)}</b></td><td class="r"><b>${receita ? `${(res.resultado / receita * 100).toFixed(1).replace('.', ',')}%` : ''}</b></td><td></td></tr>
+  </tbody></table>`;
+}
 function porTipo(lista) {
   const g = {};
   for (const d of lista) { const k = d.cat || ''; g[k] = g[k] || { nome: d.cat ? nomeCat(d.cat) : (d.desc || 'Sem tipo'), valor: 0, n: 0 }; g[k].valor = C.r2(g[k].valor + C.valorDesp(d)); g[k].n++; }

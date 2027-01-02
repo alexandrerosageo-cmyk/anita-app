@@ -579,3 +579,6 @@ tr.pt-falta td small.alerta { display: block; color: #9a6200; font-size: .7rem; 
 .calf-pop-x { position: absolute; top: .35rem; right: .45rem; border: 0; background: none; font-size: 1.1rem; cursor: pointer; color: #7a4a10; }
 @keyframes calfpop { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 #calFDet { display: none; }
+.grupos-desp .barra-g { height: 5px; background: #eef1f4; border-radius: 3px; margin-top: .2rem; }
+.grupos-desp .barra-g span { display: block; height: 100%; background: #f2b632; border-radius: 3px; }
+.desp td.pct { color: #666; font-size: .85rem; }
